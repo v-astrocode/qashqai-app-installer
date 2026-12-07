@@ -1,0 +1,235 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.ServiceProcess;
+using System.Threading;
+using Microsoft.Win32;
+using Windows.Networking.Connectivity;
+using Windows.Networking.NetworkOperators;
+
+namespace Qashqai {
+    internal static class Network {
+        static bool Usable(IPAddress address) {
+            if (address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(address)) return false;
+            byte[] b = address.GetAddressBytes();
+            return b[0] != 0 && b[0] < 224 && !(b[0] == 169 && b[1] == 254);
+        }
+        static string IPs(NetworkInterface nic) {
+            return String.Join(", ", nic.GetIPProperties().UnicastAddresses.Select(a => a.Address).Where(Usable).Distinct());
+        }
+        // MIB_IPFORWARDROW is fourteen DWORDs. Windows chooses the route, including VPNs
+        // and overlapping prefixes, using the same routing table used by applications.
+        [DllImport("iphlpapi.dll")] static extern uint GetBestRoute(uint destination, uint source, [Out] uint[] row);
+        internal static string RouteTo(IPAddress peer) {
+            if (!Usable(peer)) return "";
+            var row = new uint[14];
+            uint result = GetBestRoute(BitConverter.ToUInt32(peer.GetAddressBytes(),0), 0, row);
+            if (result != 0) return "Windows не нашла маршрут к " + peer;
+            using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)) {
+                // Connect a datagram socket only to obtain the OS-selected local address. No data is sent.
+                socket.Connect(new IPEndPoint(peer, 9));
+                var local = ((IPEndPoint)socket.LocalEndPoint).Address;
+                var gateway = new IPAddress(BitConverter.GetBytes(row[3]));
+                return "Маршрут ПК: " + local + " → " + peer +
+                    (row[3] == 0 || gateway.Equals(peer) ? " (локальная сеть)" : " через " + gateway);
+            }
+        }
+        static bool WirelessDirect(NetworkInterface nic) {
+            // PnP component identifier is independent of the adapter's display language and user-assigned name.
+            const string cls = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}";
+            using (var root = Registry.LocalMachine.OpenSubKey(cls)) {
+                if (root == null) return false;
+                foreach (string key in root.GetSubKeyNames().Where(n => n.Length == 4 && n.All(Char.IsDigit))) {
+                    using (var adapter = root.OpenSubKey(key)) {
+                        if (adapter != null && String.Equals(adapter.GetValue("NetCfgInstanceId") as string, nic.Id, StringComparison.OrdinalIgnoreCase))
+                            return String.Equals(adapter.GetValue("ComponentId") as string, "ms_wf_wfd", StringComparison.OrdinalIgnoreCase)
+                                || String.Equals(adapter.GetValue("MatchingDeviceId") as string, @"{5d624f94-8850-40c3-a3fa-a4fd2080baf3}\vwifimp_wfd", StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+            }
+            return false;
+        }
+        static string FactError(Exception e) {
+            var cause = e.GetBaseException();
+            return cause.HResult == unchecked((int)0x80070426)
+                ? "Сетевая служба Windows остановлена. Проверьте раздел Wi-Fi в параметрах Windows." : cause.Message;
+        }
+        static string Explain(string value) {
+            switch (value) {
+                case "DisabledByGroupPolicy": return "общий доступ запрещён политикой Windows";
+                case "DisabledByHardwareLimitation": return "проверьте наличие Wi-Fi-адаптера и его драйвер";
+                case "DisabledByOperator": return "оператор ограничил общий доступ";
+                case "DisabledBySystemCapability": return "Windows ограничивает доступ приложения к управлению раздачей";
+                case "WiFiDeviceOff": return "включите Wi-Fi на компьютере и проверьте режим «В самолёте»";
+                case "NetworkLimitedConnectivity": return "Windows сообщает об ограниченном подключении";
+                case "InTransition": case "OperationInProgress": return "Windows переключает режим раздачи";
+                case "Off": return "выключен";
+                default: return value;
+            }
+        }
+        public static string StartHotspot() {
+            if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211))
+                throw new InvalidOperationException("Windows не видит адаптер Wi-Fi. Подключите Wi-Fi-адаптер или используйте общую сеть роутера через Ethernet.");
+            using (var wlan = new ServiceController("WlanSvc")) {
+                if (wlan.Status == ServiceControllerStatus.Stopped) {
+                    try { wlan.Start(); }
+                    catch (InvalidOperationException e) { throw new InvalidOperationException("Не удалось запустить службу автонастройки WLAN. Проверьте её в службах Windows. " + FactError(e)); }
+                }
+                if (wlan.Status == ServiceControllerStatus.StartPending) wlan.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(10));
+            }
+            var profile = NetworkInformation.GetInternetConnectionProfile();
+            if (profile == null) throw new InvalidOperationException("Windows не выбрала исходящее подключение. Подключите ПК к сети или используйте USB.");
+            var cap = NetworkOperatorTetheringManager.GetTetheringCapabilityFromConnectionProfile(profile);
+            if (cap != TetheringCapability.Enabled) throw new InvalidOperationException(Explain(cap.ToString()) + " (" + cap + ").");
+            var manager = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
+            if (manager.TetheringOperationalState == TetheringOperationalState.On) return "Хот-спот уже включён.";
+            if (manager.TetheringOperationalState == TetheringOperationalState.InTransition) return "Windows переключает хот-спот. Состояние обновится автоматически.";
+            using (var timeout = new CancellationTokenSource(25000)) {
+                var res = manager.StartTetheringAsync().AsTask(timeout.Token).GetAwaiter().GetResult();
+                if (res.Status != TetheringOperationStatus.Success)
+                    throw new InvalidOperationException(Explain(res.Status.ToString()) + ". " + res.AdditionalErrorMessage);
+            }
+            return manager.TetheringOperationalState == TetheringOperationalState.On ?
+                "Windows включила хот-спот." : "Windows приняла запрос. Ожидается подтверждение состояния.";
+        }
+        public static string Report() {
+            var lines = new List<string> { "1. Сеть компьютера" };
+            NetworkInterface[] nics = new NetworkInterface[0];
+            try {
+                nics = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up &&
+                    n.NetworkInterfaceType != NetworkInterfaceType.Loopback).ToArray();
+                int count = 0;
+                foreach (var n in nics) {
+                    string ip = IPs(n);
+                    if (ip == "") continue;
+                    var gateways = n.GetIPProperties().GatewayAddresses.Select(g => g.Address).Where(Usable).ToArray();
+                    lines.Add(n.Name + "  ·  IPv4 " + ip + (gateways.Length == 0 ? "" : "  ·  шлюз " + String.Join(", ", gateways.AsEnumerable())));
+                    count++;
+                }
+                if (count == 0) lines.Add("Активных интерфейсов с пригодным IPv4 пока нет.");
+            } catch (Exception e) { lines.Add("Ошибка чтения сетевых интерфейсов: " + FactError(e)); }
+
+            lines.Add(""); lines.Add("2. Мобильный хот-спот Windows");
+            try {
+                var profile = NetworkInformation.GetInternetConnectionProfile();
+                if (profile == null) lines.Add("Windows не выбрала исходящее подключение. Общая локальная сеть и USB доступны отдельно.");
+                else {
+                    lines.Add("Исходящее подключение Windows: " + profile.ProfileName);
+                    var cap = NetworkOperatorTetheringManager.GetTetheringCapabilityFromConnectionProfile(profile);
+                    if (cap != TetheringCapability.Enabled) lines.Add("Раздача: " + Explain(cap.ToString()) + " (" + cap + ").");
+                    else {
+                        var manager = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
+                        var state = manager.TetheringOperationalState;
+                        if (state == TetheringOperationalState.On) {
+                            lines.Add("Включён. Подключено клиентов: " + manager.ClientCount + ".");
+                            try { lines.Add("Имя Wi-Fi: " + manager.GetCurrentAccessPointConfiguration().Ssid); }
+                            catch (Exception e) { lines.Add("Имя Wi-Fi недоступно: " + FactError(e)); }
+                            NetworkInterface[] direct = new NetworkInterface[0];
+                            try { direct = nics.Where(n => IPs(n) != "" && WirelessDirect(n)).ToArray(); }
+                            catch (Exception e) { lines.Add("Сведения о драйвере Wi-Fi недоступны: " + FactError(e)); }
+                            lines.Add(direct.Length == 1 ? "IPv4 виртуального Wi-Fi-адаптера: " + IPs(direct[0]) :
+                                "Однозначно определить IPv4 адаптера раздачи пока не удалось.");
+                            foreach (var client in manager.GetTetheringClients()) {
+                                var addresses = client.HostNames.Where(h => h.Type == Windows.Networking.HostNameType.Ipv4 ||
+                                    h.Type == Windows.Networking.HostNameType.Ipv6).Select(h => h.CanonicalName).Distinct().ToArray();
+                                if (direct.Length == 1 && !addresses.Any(a => a.IndexOf(':') < 0)) {
+                                    try {
+                                        var cached = NeighborIPs(direct[0].GetIPProperties().GetIPv4Properties().Index, client.MacAddress);
+                                        addresses = addresses.Concat(cached.Select(a => a + " (кэш соседей Windows)")).ToArray();
+                                    } catch (Exception e) { lines.Add("Таблица соседей недоступна: " + FactError(e)); }
+                                }
+                                lines.Add("Клиент " + client.MacAddress + "  ·  " +
+                                    (addresses.Length == 0 ? "Windows пока не сообщила IP" : String.Join(", ", addresses)));
+                            }
+                        } else lines.Add("Состояние: " + Explain(state.ToString()) + ".");
+                    }
+                }
+            } catch (Exception e) { lines.Add("Состояние хот-спота недоступно: " + FactError(e)); }
+            try {
+                if (!NetworkInterface.GetAllNetworkInterfaces().Any(n => n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211))
+                    lines.Add("Windows не видит сетевого интерфейса Wi-Fi. Для общей сети ПК можно подключить к роутеру кабелем.");
+            } catch (NetworkInformationException) { }
+            foreach (string service in new[] { "WlanSvc", "SharedAccess", "icssvc" }) {
+                try { using (var s = new ServiceController(service)) lines.Add(service + "  ·  " + s.Status); }
+                catch (Exception e) { lines.Add(service + "  ·  " + FactError(e)); }
+            }
+            lines.Add(""); lines.Add("3. Кто слушает порт 53 на компьютере");
+            foreach (bool udp in new[] { true, false }) foreach (bool v6 in new[] { false, true }) {
+                string label = (udp ? "UDP" : "TCP") + (v6 ? " IPv6" : " IPv4");
+                try {
+                    var sockets = Owners(udp, v6, 53);
+                    if (sockets.Count == 0) lines.Add(label + "  ·  слушателей нет");
+                    else lines.AddRange(sockets.Select(s => label + "  ·  " + s));
+                } catch (Exception e) { lines.Add(label + "  ·  проверить не удалось: " + FactError(e)); }
+            }
+            lines.Add("Для установки через разрешённый ADB освобождать порт 53 не требуется.");
+            return String.Join(Environment.NewLine, lines);
+        }
+
+        [DllImport("iphlpapi.dll")] static extern uint GetIpNetTable(IntPtr p, ref int size, bool sort);
+        static List<string> NeighborIPs(int index, string mac) {
+            var ips = new List<string>();
+            string wanted = (mac ?? "").Replace(":","").Replace("-","");
+            if (wanted.Length != 12) return ips;
+            int size = 0;
+            uint result = GetIpNetTable(IntPtr.Zero, ref size, false);
+            for (int attempt = 0; result == 122 && attempt < 4; attempt++) {
+                IntPtr buffer = Marshal.AllocHGlobal(size);
+                try {
+                    result = GetIpNetTable(buffer, ref size, false);
+                    if (result != 0) continue;
+                    int count = Marshal.ReadInt32(buffer);
+                    for (int i = 0; i < count; i++) {
+                        IntPtr row = IntPtr.Add(buffer, 4 + 24 * i);
+                        int type = Marshal.ReadInt32(row, 20);
+                        if (Marshal.ReadInt32(row) != index || Marshal.ReadInt32(row, 4) != 6 || (type != 3 && type != 4)) continue;
+                        var physical = new byte[6]; Marshal.Copy(IntPtr.Add(row, 8), physical, 0, 6);
+                        if (!String.Equals(BitConverter.ToString(physical).Replace("-",""), wanted, StringComparison.OrdinalIgnoreCase)) continue;
+                        var raw = new byte[4]; Marshal.Copy(IntPtr.Add(row,16), raw, 0, 4);
+                        var ip = new IPAddress(raw); if (Usable(ip)) ips.Add(ip.ToString());
+                    }
+                    return ips;
+                } finally { Marshal.FreeHGlobal(buffer); }
+            }
+            if (result == 232) return ips;
+            throw new System.ComponentModel.Win32Exception((int)result);
+        }
+        [DllImport("iphlpapi.dll")] static extern uint GetExtendedTcpTable(IntPtr p, ref int size, bool sort, int family, int table, uint reserved);
+        [DllImport("iphlpapi.dll")] static extern uint GetExtendedUdpTable(IntPtr p, ref int size, bool sort, int family, int table, uint reserved);
+        internal static List<string> Owners(bool udp, bool v6, int port) {
+            int family = v6 ? 23 : 2, size = 0;
+            // UDP_TABLE_OWNER_PID and TCP_TABLE_OWNER_PID_LISTENER.
+            Func<IntPtr, uint> read = p => udp ? GetExtendedUdpTable(p, ref size, false, family, 1, 0) :
+                GetExtendedTcpTable(p, ref size, false, family, 3, 0);
+            uint result = read(IntPtr.Zero);
+            for (int attempt = 0; result == 122 && attempt < 4; attempt++) {
+                IntPtr buffer = Marshal.AllocHGlobal(size);
+                try {
+                    result = read(buffer);
+                    if (result != 0) continue;
+                    int count = Marshal.ReadInt32(buffer), rowSize = v6 ? (udp ? 28 : 56) : (udp ? 12 : 24);
+                    var found = new List<string>();
+                    for (int i = 0; i < count; i++) {
+                        IntPtr row = IntPtr.Add(buffer, 4 + i * rowSize);
+                        int addrOffset = v6 || udp ? 0 : 4, portOffset = v6 ? 20 : addrOffset + 4;
+                        if (Marshal.ReadByte(row, portOffset) * 256 + Marshal.ReadByte(row, portOffset + 1) != port) continue;
+                        byte[] bytes = new byte[v6 ? 16 : 4];
+                        Marshal.Copy(IntPtr.Add(row, addrOffset), bytes, 0, bytes.Length);
+                        var addr = v6 ? new IPAddress(bytes, unchecked((uint)Marshal.ReadInt32(row, 16))) : new IPAddress(bytes);
+                        int pid = Marshal.ReadInt32(row, rowSize - 4);
+                        string name = "";
+                        try { using (var p = Process.GetProcessById(pid)) name = "  " + p.ProcessName; } catch (Exception) { }
+                        found.Add(addr + "  ·  PID " + pid + name);
+                    }
+                    return found;
+                } finally { Marshal.FreeHGlobal(buffer); }
+            }
+            throw new System.ComponentModel.Win32Exception((int)result);
+        }
+    }
+}
