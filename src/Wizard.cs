@@ -33,7 +33,7 @@ namespace Qashqai {
             g.Clear(back);
             Ui.Smooth(g);
             var r = new Rectangle(0, 0, Dot, Dot);
-            using (var b = new SolidBrush(Ui.Mix(back, Ui.Accent, 0.22f))) g.FillEllipse(b, r.X + 0.5f, r.Y + 0.5f, r.Width - 1.5f, r.Height - 1.5f);
+            using (var b = new SolidBrush(Ui.Mix(back, Color.White, 0.08f))) g.FillEllipse(b, r.X + 0.5f, r.Y + 0.5f, r.Width - 1.5f, r.Height - 1.5f);
             TextRenderer.DrawText(g, number, Ui.Semi(8.5f), r, Ui.Ink, Ui.Center);
             TextRenderer.DrawText(g, Text, Font, new Rectangle(TextX, TextTop, Width - TextX, Height - TextTop), Ui.Ink, Ui.Wrap);
         }
@@ -70,13 +70,13 @@ namespace Qashqai {
         readonly StepNav nav = new StepNav();
         readonly Panel scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Ui.Page };
         readonly Stack header = new Stack(4) { Dock = DockStyle.Top, BackColor = Ui.Page };
-        readonly Txt stepNo = new Txt("", Ui.Semi(8.5f), Ui.Accent), title = new Txt("", Ui.Semi(20), Ui.Ink), lead = new Txt("", Ui.F(10.5f), Ui.Muted);
+        readonly Txt stepNo = new Txt("", Ui.F(9.5f), Ui.Faint), title = new Txt("", Ui.Semi(20), Ui.Ink), lead = new Txt("", Ui.F(10.5f), Ui.Muted);
         readonly Bar bar = new Bar { Dock = DockStyle.Bottom };
         readonly Spinner spinner = new Spinner();
         readonly Txt outcome = new Txt("", Ui.F(9.5f), Ui.Muted);
         readonly UiButton back, next, logToggle;
-        readonly Panel logPanel = new Panel { Dock = DockStyle.Bottom, BackColor = Color.FromArgb(22, 24, 30), Visible = false };
-        readonly RichTextBox log = new RichTextBox { ReadOnly = true, BorderStyle = BorderStyle.None, Dock = DockStyle.Fill, BackColor = Color.FromArgb(22, 24, 30), ForeColor = Color.FromArgb(204, 209, 218), DetectUrls = false, WordWrap = true };
+        readonly Panel logPanel = new Panel { Dock = DockStyle.Bottom, BackColor = Color.FromArgb(25, 25, 25), Visible = false };
+        readonly RichTextBox log = new RichTextBox { ReadOnly = true, BorderStyle = BorderStyle.None, Dock = DockStyle.Fill, BackColor = Color.FromArgb(25, 25, 25), ForeColor = Color.FromArgb(210, 210, 210), DetectUrls = false, WordWrap = true };
         readonly Timer timer = new Timer { Interval = 4000 };
         readonly List<Control> actions = new List<Control>();
         readonly Stack[] pages = new Stack[8];
@@ -88,7 +88,7 @@ namespace Qashqai {
             "Магазин запускается сам при открытии шага.",
             "Установите «ADB по воздуху» из магазина магнитолы и включите в нём отладку.",
             "Подключите магнитолу по Wi-Fi, порт 5555. В «ADB по воздуху» должна быть включена отладка.",
-            "Начните с плитки «xml_check», остальное — в любом порядке.",
+            "Начните с xml_check, остальное — в любом порядке.",
             "Магазин работает, пока открыто окно мастера."
         };
         int step;
@@ -267,7 +267,7 @@ namespace Qashqai {
             pages[step].Visible = false;
             step = index;
             nav.Current = step;
-            stepNo.Text = "ШАГ " + (step + 1) + " ИЗ " + pages.Length;
+            stepNo.Text = "Шаг " + (step + 1) + " из " + pages.Length;
             title.Text = titles[step];
             lead.Text = leads[step];
             scroller.AutoScrollPosition = new Point(0, 0);
@@ -478,7 +478,7 @@ namespace Qashqai {
                 "Откройте «Все приложения» → «Магазин приложений» (应用商店).",
                 "Установите «ADB по воздуху»: «Установить» (安装), дождитесь 100 %.",
                 "Откройте «ADB по воздуху» и включите отладку.",
-                "Остальные приложения ставьте после плитки «xml_check» на шаге «Настройка магнитолы»."));
+                "Остальные приложения ставьте после xml_check на шаге «Настройка магнитолы»."));
             page.Controls.Add(todo);
             seenRow = new StatusRow("Магнитола обращается к магазину");
             listRow = new StatusRow("Магазин получил список приложений");
@@ -546,14 +546,14 @@ namespace Qashqai {
                 "Системный язык станет русским, магнитола перезагрузится (1–3 минуты). Продолжить?"));
             timeBtn = Btn("Время", Ui.IcSync, Look.Secondary, () => DeviceOp("Ставлю время", (exe, serial, say) => Cleanup.SetTime(exe, serial, say), null));
 
-            tXml = new Tile(Ui.IcShield, "xml_check", "Без этого после перезагрузки установленные приложения стираются.", "ПЕРВЫМ ДЕЛОМ").Add(xmlBtn);
-            tNav = new Tile(Ui.IcMap, "Кнопка NAV", "NAV откроет Яндекс.Навигатор вместо карт Amap. Один раз перезагрузка.", "НАВИГАЦИЯ").Add(naviBtn);
-            tAmap = new Tile(Ui.IcDelete, "Карты Amap", "Освобождает ~11 ГБ, если NAV не переназначаете.", "МЕСТО").Add(amapBtn, amapBack);
-            tApk = new Tile(Ui.IcApp, "Установка APK", "Любые APK, можно несколько. Файлы можно перетащить в окно.", "ПРИЛОЖЕНИЯ").Add(apkBtn);
-            tApps = new Tile(Ui.IcCancel, "Китайские приложения", "Отключаются, но остаются в прошивке. Вернуть можно в любой момент.", "ОЧИСТКА").Add(appsOff, appsBack);
-            tLang = new Tile(Ui.IcGlobe, "Язык и время", "Русский язык, часовой пояс и время как на компьютере.", "СИСТЕМА").Add(ruBtn, timeBtn);
+            tXml = new Tile(Ui.IcShield, "xml_check", "Без этого после перезагрузки установленные приложения стираются.", "Важно: сделать первым").Add(xmlBtn);
+            tNav = new Tile(Ui.IcMap, "Кнопка NAV", "NAV откроет Яндекс.Навигатор вместо карт Amap. Один раз перезагрузка.", null).Add(naviBtn);
+            tAmap = new Tile(Ui.IcDelete, "Карты Amap", "Освобождает ~11 ГБ, если NAV не переназначаете.", null).Add(amapBtn, amapBack);
+            tApk = new Tile(Ui.IcApp, "Установка APK", "Любые APK, можно несколько. Файлы можно перетащить в окно.", null).Add(apkBtn);
+            tApps = new Tile(Ui.IcCancel, "Китайские приложения", "Отключаются, но остаются в прошивке. Вернуть можно в любой момент.", null).Add(appsOff, appsBack);
+            tLang = new Tile(Ui.IcGlobe, "Язык и время", "Русский язык, часовой пояс и время как на компьютере.", null).Add(ruBtn, timeBtn);
             xmlRow = tXml.Status; naviRow = tNav.Status; amapRow = tAmap.Status; apkRow = tApk.Status; appsRow = tApps.Status; localeRow = tLang.Status;
-            var grid = new Grid(14);
+            var grid = new Stack(4);
             grid.Controls.AddRange(new Control[] { tXml, tNav, tAmap, tApk, tApps, tLang });
             page.Controls.Add(grid);
             return page;

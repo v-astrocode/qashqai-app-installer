@@ -13,31 +13,31 @@ namespace Qashqai {
         public static int S(int v) { return (int)Math.Round(v * Scale); }
         public static float Sf(float v) { return v * Scale; }
 
-        public static readonly Color Page = Color.FromArgb(19, 20, 25);
-        public static readonly Color CardBg = Color.FromArgb(29, 31, 38);
-        public static readonly Color Well = Color.FromArgb(22, 23, 29);
-        public static readonly Color Border = Color.FromArgb(43, 46, 55);
-        public static readonly Color BorderStrong = Color.FromArgb(62, 66, 78);
-        public static readonly Color Ink = Color.FromArgb(237, 239, 244);
-        public static readonly Color Muted = Color.FromArgb(150, 156, 170);
-        public static readonly Color Faint = Color.FromArgb(98, 104, 118);
-        public static readonly Color Graphite = Color.FromArgb(58, 62, 74);
-        public static readonly Color Accent = Color.FromArgb(226, 36, 64);
-        public static readonly Color AccentDark = Color.FromArgb(170, 16, 42);
-        public static readonly Color AccentSoft = Color.FromArgb(52, 24, 32);
-        public static readonly Color Info = Color.FromArgb(98, 160, 255);
-        public static readonly Color InfoSoft = Color.FromArgb(25, 37, 58);
-        public static readonly Color InfoEdge = Color.FromArgb(42, 64, 102);
-        public static readonly Color Good = Color.FromArgb(48, 205, 130);
-        public static readonly Color GoodSoft = Color.FromArgb(21, 46, 36);
-        public static readonly Color Warn = Color.FromArgb(246, 170, 46);
-        public static readonly Color WarnSoft = Color.FromArgb(44, 36, 22);
-        public static readonly Color WarnEdge = Color.FromArgb(88, 68, 32);
-        public static readonly Color Bad = Color.FromArgb(244, 86, 96);
-        public static readonly Color BadSoft = Color.FromArgb(54, 25, 30);
-        public static readonly Color Side = Color.FromArgb(13, 14, 17);
-        public static readonly Color SideText = Color.FromArgb(198, 202, 211);
-        public static readonly Color Surface = Color.FromArgb(37, 40, 48);
+        public static readonly Color Page = Color.FromArgb(32, 32, 32);
+        public static readonly Color CardBg = Color.FromArgb(43, 43, 43);
+        public static readonly Color Well = Color.FromArgb(36, 36, 36);
+        public static readonly Color Border = Color.FromArgb(56, 56, 56);
+        public static readonly Color BorderStrong = Color.FromArgb(80, 80, 80);
+        public static readonly Color Ink = Color.FromArgb(245, 245, 245);
+        public static readonly Color Muted = Color.FromArgb(178, 178, 178);
+        public static readonly Color Faint = Color.FromArgb(124, 124, 124);
+        public static readonly Color Graphite = Color.FromArgb(70, 70, 70);
+        public static readonly Color Accent = Color.FromArgb(214, 38, 60);
+        public static readonly Color AccentDark = Color.FromArgb(168, 24, 44);
+        public static readonly Color AccentSoft = Color.FromArgb(66, 34, 40);
+        public static readonly Color Info = Color.FromArgb(118, 185, 255);
+        public static readonly Color InfoSoft = Color.FromArgb(45, 45, 45);
+        public static readonly Color InfoEdge = Color.FromArgb(54, 70, 94);
+        public static readonly Color Good = Color.FromArgb(108, 203, 95);
+        public static readonly Color GoodSoft = Color.FromArgb(38, 54, 36);
+        public static readonly Color Warn = Color.FromArgb(252, 196, 64);
+        public static readonly Color WarnSoft = Color.FromArgb(62, 51, 28);
+        public static readonly Color WarnEdge = Color.FromArgb(94, 77, 40);
+        public static readonly Color Bad = Color.FromArgb(255, 122, 130);
+        public static readonly Color BadSoft = Color.FromArgb(66, 36, 39);
+        public static readonly Color Side = Color.FromArgb(27, 27, 27);
+        public static readonly Color SideText = Color.FromArgb(214, 214, 214);
+        public static readonly Color Surface = Color.FromArgb(55, 55, 55);
 
         public static readonly string FontName = "Segoe UI";
         public static readonly string SemiName = "Segoe UI Semibold";
@@ -117,12 +117,6 @@ namespace Qashqai {
             }
         }
         public static void Lift(Graphics g, RectangleF r, float radius, int strength) {
-            float step = Math.Max(1f, Sf(1));
-            for (int i = 2; i >= 1; i--) {
-                var s = new RectangleF(r.X, r.Y + step * i, r.Width, r.Height);
-                using (var path = Round(s, radius))
-                using (var b = new SolidBrush(Color.FromArgb(Math.Min(255, strength / i), 0, 0, 0))) g.FillPath(b, path);
-            }
         }
         public static void Smooth(Graphics g) {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -234,12 +228,8 @@ namespace Qashqai {
             var g = e.Graphics;
             g.Clear(Ui.BackOf(this));
             Ui.Smooth(g);
-            float lift = Math.Max(1f, Ui.Sf(2));
-            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f - lift);
-            float radius = Ui.Sf(14);
-            Ui.Lift(g, r, radius, 60);
-            Ui.Box(g, r, radius, Fill, Edge, 1f);
-            using (var p = new Pen(Color.FromArgb(14, 255, 255, 255))) g.DrawLine(p, r.X + radius, r.Y + 1.5f, r.Right - radius, r.Y + 1.5f);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            Ui.Box(g, r, Ui.Sf(8), Fill, Edge, 1f);
         }
     }
 
@@ -322,14 +312,14 @@ namespace Qashqai {
                 else if (hover) { fill = Ui.Mix(Ui.Surface, Color.White, 0.07f); edge = Ui.Mix(Ui.BorderStrong, Color.White, 0.14f); }
             }
             if (!Enabled) {
-                if (Kind != Look.Ghost) { fill = Color.FromArgb(33, 35, 42); edge = Ui.Border; }
-                text = Color.FromArgb(92, 98, 112); glyph = text;
+                if (Kind != Look.Ghost) { fill = Color.FromArgb(37, 37, 37); edge = Ui.Border; }
+                text = Color.FromArgb(101, 101, 101); glyph = text;
             }
-            float radius = Ui.Sf(Compact ? 7 : 9);
+            float radius = Ui.Sf(Compact ? 4 : 5);
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
             if (Solid && Enabled) {
                 using (var path = Ui.Round(r, radius))
-                using (var b = new LinearGradientBrush(new RectangleF(0, 0, Math.Max(1, Width), Math.Max(1, Height)), Ui.Mix(fill, Color.White, 0.12f), Ui.Mix(fill, Color.Black, 0.08f), 90f))
+                using (var b = new SolidBrush(fill))
                     g.FillPath(b, path);
             } else {
                 Ui.Box(g, r, radius, fill, edge.IsEmpty ? Color.Transparent : edge, 1f);
@@ -400,7 +390,7 @@ namespace Qashqai {
                 case State.Warn: return Ui.Warn;
                 case State.Bad: return Ui.Bad;
                 case State.Busy: case State.Info: return Ui.Info;
-                default: return Color.FromArgb(78, 83, 97);
+                default: return Color.FromArgb(86, 86, 86);
             }
         }
         public static string GlyphOf(State s) {
@@ -488,7 +478,7 @@ namespace Qashqai {
             var g = e.Graphics;
             g.Clear(Ui.BackOf(this));
             Ui.Smooth(g);
-            Ui.Box(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Ui.Sf(10), Ui.Well, Ui.Border, 1f);
+            Ui.Box(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Ui.Sf(6), Ui.Well, Ui.Border, 1f);
             int ch = Ui.LineHeight(CaptionFont), vh = Ui.LineHeight(ValueFont);
             int top = (Height - ch - Ui.S(3) - vh) / 2;
             int tw = Math.Max(0, copy.Left - Ui.S(12) - Pad);
@@ -529,18 +519,17 @@ namespace Qashqai {
             float lift = Math.Max(1f, Ui.Sf(2));
             float bw = Selected ? Ui.Sf(2) : 1f;
             var r = new RectangleF(bw / 2 + 0.5f, bw / 2 + 0.5f, Width - bw - 1.5f, Height - bw - 1.5f - lift);
-            float radius = Ui.Sf(14);
-            Ui.Lift(g, r, radius, Selected || hover ? 70 : 50);
+            float radius = Ui.Sf(8);
             Color edge = Selected ? Ui.Accent : hover ? Ui.BorderStrong : Ui.Border;
-            Color fill = Selected ? Ui.Mix(Ui.CardBg, Ui.Accent, 0.1f) : hover ? Ui.Mix(Ui.CardBg, Color.White, 0.03f) : Ui.CardBg;
+            Color fill = Selected ? Ui.Mix(Ui.CardBg, Ui.Accent, 0.05f) : hover ? Ui.Mix(Ui.CardBg, Color.White, 0.03f) : Ui.CardBg;
             Ui.Box(g, r, radius, fill, edge, bw);
             int icon = Icon;
             var ir = new Rectangle(Ui.S(24), (int)((r.Height - icon) / 2 + r.Y), icon, icon);
-            using (var path = Ui.Round(ir, Ui.Sf(14))) {
+            using (var path = Ui.Round(ir, Ui.Sf(6))) {
                 if (Selected) {
-                    using (var b = new LinearGradientBrush(ir, Color.FromArgb(226, 40, 68), Ui.AccentDark, 60f)) g.FillPath(b, path);
+                    using (var b = new SolidBrush(Ui.Accent)) g.FillPath(b, path);
                 } else {
-                    using (var b = new LinearGradientBrush(ir, Color.FromArgb(48, 51, 61), Color.FromArgb(36, 38, 46), 60f)) g.FillPath(b, path);
+                    using (var b = new SolidBrush(Ui.Surface)) g.FillPath(b, path);
                     using (var p = new Pen(Ui.BorderStrong)) g.DrawPath(p, path);
                 }
             }
@@ -603,7 +592,7 @@ namespace Qashqai {
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
             Color fill = Checked ? Ui.Mix(Ui.CardBg, Ui.Accent, 0.1f) : hover && Enabled ? Ui.Mix(Ui.CardBg, Color.White, 0.04f) : Ui.CardBg;
             Color edge = Checked ? Ui.Mix(Ui.Border, Ui.Accent, 0.45f) : hover && Enabled ? Ui.BorderStrong : Ui.Border;
-            Ui.Box(g, r, Ui.Sf(10), fill, edge, 1f);
+            Ui.Box(g, r, Ui.Sf(6), fill, edge, 1f);
             int bx = Ui.S(14), by = (Height - Box0) / 2;
             var box = new RectangleF(bx + 0.5f, by + 0.5f, Box0 - 1, Box0 - 1);
             if (Checked) {
@@ -697,15 +686,15 @@ namespace Qashqai {
         }
         static Color NoteColor(State s) {
             switch (s) {
-                case State.Ok: return Color.FromArgb(108, 206, 158);
+                case State.Ok: return Color.FromArgb(128, 196, 120);
                 case State.Warn: return Color.FromArgb(244, 184, 84);
                 case State.Bad: return Color.FromArgb(246, 128, 128);
-                default: return Color.FromArgb(124, 130, 143);
+                default: return Color.FromArgb(132, 132, 132);
             }
         }
         static Color MarkColor(State s) {
             switch (s) {
-                case State.Ok: return Color.FromArgb(28, 166, 104);
+                case State.Ok: return Color.FromArgb(46, 140, 74);
                 case State.Warn: return Color.FromArgb(222, 140, 20);
                 case State.Bad: return Color.FromArgb(222, 54, 64);
                 default: return Color.Empty;
@@ -715,19 +704,8 @@ namespace Qashqai {
             var g = e.Graphics;
             if (Width < 2 || Height < 2) { g.Clear(Ui.Side); return; }
             Ui.Smooth(g);
-            using (var bg = new LinearGradientBrush(new Rectangle(0, 0, Width, Height), Color.FromArgb(32, 34, 41), Color.FromArgb(17, 18, 22), 90f))
-                g.FillRectangle(bg, ClientRectangle);
-            using (var glow = new GraphicsPath()) {
-                glow.AddEllipse(-Width * 0.7f, -Ui.S(170), Width * 2f, Ui.S(360));
-                using (var b = new PathGradientBrush(glow) { CenterColor = Color.FromArgb(22, 255, 255, 255), SurroundColors = new[] { Color.FromArgb(0, 255, 255, 255) } })
-                    g.FillPath(b, glow);
-            }
-            using (var glow = new GraphicsPath()) {
-                glow.AddEllipse(-Width * 0.8f, Height - Ui.S(190), Width * 1.9f, Ui.S(380));
-                using (var b = new PathGradientBrush(glow) { CenterColor = Color.FromArgb(34, 200, 22, 50), SurroundColors = new[] { Color.FromArgb(0, 200, 22, 50) } })
-                    g.FillPath(b, glow);
-            }
-            using (var p = new Pen(Color.FromArgb(70, 0, 0, 0))) g.DrawLine(p, Width - 1, 0, Width - 1, Height);
+            g.Clear(Ui.Side);
+            using (var p = new Pen(Color.FromArgb(18, 18, 18))) g.DrawLine(p, Width - 1, 0, Width - 1, Height);
 
             int pad = Ui.S(22), ls = Ui.S(42), ly = Ui.S(26);
             if (logo != null) {
@@ -738,7 +716,7 @@ namespace Qashqai {
             int bh = Ui.LineHeight(brand), sh = Ui.LineHeight(sub);
             int bx = pad + ls + Ui.S(12), bw = Width - bx - pad, by = ly + (ls - bh - sh) / 2;
             Ui.Label(g, "Qashqai", brand, new Rectangle(bx, by, bw, bh), Color.White);
-            Ui.Label(g, "установка приложений", sub, new Rectangle(bx, by + bh, bw, sh), Color.FromArgb(146, 152, 165));
+            Ui.Label(g, "установка приложений", sub, new Rectangle(bx, by + bh, bw, sh), Color.FromArgb(154, 154, 154));
             using (var p = new Pen(Color.FromArgb(20, 255, 255, 255))) g.DrawLine(p, pad, Top0 - Ui.S(14), Width - pad, Top0 - Ui.S(14));
 
             int rh = RowH, d = Ui.S(26), cx = Ui.S(26);
@@ -749,14 +727,14 @@ namespace Qashqai {
                 int y = Top0 + i * rh;
                 var row = new Rectangle(Ui.S(12), y + Ui.S(2), Width - Ui.S(24), rh - Ui.S(4));
                 if (cur) {
-                    Ui.Box(g, row, Ui.Sf(10), Color.FromArgb(20, 255, 255, 255), Color.FromArgb(16, 255, 255, 255), 1f);
-                    Ui.Box(g, new RectangleF(row.X, row.Y + Ui.S(10), Ui.Sf(3), row.Height - Ui.S(20)), Ui.Sf(1.5f), Ui.Accent, Color.Transparent, 0);
+                    Ui.Box(g, row, Ui.Sf(6), Color.FromArgb(15, 255, 255, 255), Color.Transparent, 0);
+                    Ui.Box(g, new RectangleF(row.X, row.Y + row.Height / 2f - Ui.Sf(8), Ui.Sf(3), Ui.Sf(16)), Ui.Sf(1.5f), Ui.Accent, Color.Transparent, 0);
                 } else if (i == hover) {
-                    Ui.Box(g, row, Ui.Sf(10), Color.FromArgb(10, 255, 255, 255), Color.Transparent, 0);
+                    Ui.Box(g, row, Ui.Sf(6), Color.FromArgb(9, 255, 255, 255), Color.Transparent, 0);
                 }
                 int cy = y + (rh - d) / 2;
                 if (i < Items.Count - 1) {
-                    Color line = it.Mark == State.Ok && Items[i + 1].Mark == State.Ok ? Color.FromArgb(120, 28, 166, 104) : Color.FromArgb(34, 255, 255, 255);
+                    Color line = it.Mark == State.Ok && Items[i + 1].Mark == State.Ok ? Color.FromArgb(120, 46, 140, 74) : Color.FromArgb(34, 255, 255, 255);
                     using (var p = new Pen(line, Ui.Sf(1.5f)))
                         g.DrawLine(p, cx + d / 2f, cy + d + Ui.S(4), cx + d / 2f, cy + rh - Ui.S(4));
                 }
@@ -764,41 +742,36 @@ namespace Qashqai {
                 var cell = new Rectangle(cx, cy, d, d);
                 Color mark = MarkColor(it.Mark);
                 if (!mark.IsEmpty) {
-                    if (cur) {
-                        float o = Ui.Sf(3.5f);
-                        using (var p = new Pen(Color.FromArgb(230, Ui.Accent), Ui.Sf(1.6f))) g.DrawEllipse(p, circle.X - o, circle.Y - o, circle.Width + 2 * o, circle.Height + 2 * o);
-                    }
                     using (var b = new SolidBrush(mark)) g.FillEllipse(b, circle);
                     if (it.Mark == State.Ok) TextRenderer.DrawText(g, Ui.IcCheck, Ui.Glyph(9f), cell, Color.White, Ui.Center);
                     else TextRenderer.DrawText(g, "!", Ui.Bold(10), cell, Color.White, Ui.Center);
                 } else if (cur) {
-                    using (var b = new LinearGradientBrush(cell, Color.FromArgb(228, 44, 72), Ui.AccentDark, 90f)) g.FillEllipse(b, circle);
+                    using (var b = new SolidBrush(Ui.Accent)) g.FillEllipse(b, circle);
                     TextRenderer.DrawText(g, (i + 1).ToString(), Ui.Semi(9.5f), cell, Color.White, Ui.Center);
                 } else {
                     using (var b = new SolidBrush(Color.FromArgb(10, 255, 255, 255))) g.FillEllipse(b, circle);
                     using (var p = new Pen(Color.FromArgb(i == hover ? 110 : it.Locked ? 34 : 70, 255, 255, 255), Ui.Sf(1.4f))) g.DrawEllipse(p, circle);
-                    TextRenderer.DrawText(g, (i + 1).ToString(), Ui.Semi(9.5f), cell, i == hover ? Color.FromArgb(222, 226, 234) : it.Locked ? Color.FromArgb(96, 102, 114) : Color.FromArgb(168, 174, 186), Ui.Center);
+                    TextRenderer.DrawText(g, (i + 1).ToString(), Ui.Semi(9.5f), cell, i == hover ? Color.FromArgb(227, 227, 227) : it.Locked ? Color.FromArgb(104, 104, 104) : Color.FromArgb(176, 176, 176), Ui.Center);
                 }
                 int tx = cx + d + Ui.S(14), tw = row.Right - Ui.S(10) - tx;
                 bool note = !String.IsNullOrEmpty(it.Note);
                 int block = th + (note ? Ui.S(2) + nh : 0);
                 int ty = y + (rh - block) / 2;
-                Color tc = cur ? Color.White : i == hover ? Color.FromArgb(232, 234, 238) : it.Locked ? Color.FromArgb(104, 110, 122) : Ui.SideText;
+                Color tc = cur ? Color.White : i == hover ? Color.FromArgb(235, 235, 235) : it.Locked ? Color.FromArgb(112, 112, 112) : Ui.SideText;
                 Ui.Label(g, it.Title, TitleFont, new Rectangle(tx, ty, tw, th), tc);
-                if (note) Ui.Label(g, it.Note, NoteFont, new Rectangle(tx, ty + th + Ui.S(2), tw, nh), it.Locked ? Color.FromArgb(92, 98, 110) : NoteColor(it.Mark));
+                if (note) Ui.Label(g, it.Note, NoteFont, new Rectangle(tx, ty + th + Ui.S(2), tw, nh), it.Locked ? Color.FromArgb(100, 100, 100) : NoteColor(it.Mark));
             }
             if (FooterVisible) {
                 var box = new Rectangle(Ui.S(14), FooterTop, Width - Ui.S(28), FooterHeight);
-                Ui.Box(g, box, Ui.Sf(12), Color.FromArgb(14, 255, 255, 255), Color.FromArgb(26, 255, 255, 255), 1f);
-                Color dot = FooterState == State.Ok ? Color.FromArgb(52, 211, 153) : FooterState == State.Warn ? Color.FromArgb(251, 191, 36) : Color.FromArgb(128, 134, 148);
+                Ui.Box(g, box, Ui.Sf(8), Color.FromArgb(10, 255, 255, 255), Color.FromArgb(18, 255, 255, 255), 1f);
+                Color dot = FooterState == State.Ok ? Ui.Good : FooterState == State.Warn ? Ui.Warn : Color.FromArgb(137, 137, 137);
                 int fh = Ui.LineHeight(FooterFont), ty = box.Y + Ui.S(14);
                 int halo = Ui.S(14), core = Ui.S(8), dx = box.X + Ui.S(14), dy = ty + (fh - halo) / 2;
-                using (var b = new SolidBrush(Color.FromArgb(56, dot))) g.FillEllipse(b, dx, dy, halo, halo);
                 using (var b = new SolidBrush(dot)) g.FillEllipse(b, dx + (halo - core) / 2f, dy + (halo - core) / 2f, core, core);
                 int tx = dx + halo + Ui.S(10), tw = box.Right - Ui.S(14) - tx;
                 Ui.Label(g, Footer, FooterFont, new Rectangle(tx, ty, tw, fh), Color.White);
                 TextRenderer.DrawText(g, FooterNote, NoteFont, new Rectangle(tx, ty + fh + Ui.S(4), tw, 2 * Ui.LineHeight(NoteFont)),
-                    Color.FromArgb(150, 156, 168), Ui.Wrap | TextFormatFlags.EndEllipsis);
+                    Color.FromArgb(158, 158, 158), Ui.Wrap | TextFormatFlags.EndEllipsis);
             }
         }
         protected override void Dispose(bool disposing) { if (disposing && logo != null) logo.Dispose(); base.Dispose(disposing); }
@@ -820,6 +793,7 @@ namespace Qashqai {
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
             SetStyle(ControlStyles.Selectable, false);
             this.glyph = glyph;
+            BackColor = Ui.CardBg;
             Actions.BackColor = Ui.CardBg;
             Controls.Add(Actions);
         }
@@ -830,24 +804,19 @@ namespace Qashqai {
             bool same = s == state && newTitle == title && newSub == sub && list.Count == chips.Count;
             if (same) for (int i = 0; i < list.Count; i++) if (list[i].State != chips[i].State || list[i].Text != chips[i].Text) { same = false; break; }
             if (same) return;
-            bool resize = newTitle != title || newSub != sub || list.Count != chips.Count;
             state = s; title = newTitle; sub = newSub; chips = list;
-            Actions.BackColor = Fill;
-            Invalidate(); Actions.Invalidate();
-            foreach (Control c in Actions.Controls) c.Invalidate();
-            if (resize && Parent != null) Parent.PerformLayout(); else PerformLayout();
+            Invalidate();
+            if (Parent != null) Parent.PerformLayout(); else PerformLayout();
         }
         public State Current { get { return state; } }
-        Color Tone { get { return state == State.Wait || state == State.None ? Ui.Faint : StatusRow.ColorOf(state); } }
-        Color Fill { get { return Ui.Mix(Ui.CardBg, Tone, 0.04f); } }
-        static Font TitleFont { get { return Ui.Semi(16); } }
+        static Font TitleFont { get { return Ui.Semi(13.5f); } }
         static Font SubFont { get { return Ui.F(10); } }
-        static Font ChipFont { get { return Ui.Semi(9); } }
-        int Pad { get { return Ui.S(24); } }
-        int Icon { get { return Ui.S(58); } }
-        int TextX { get { return Pad + Icon + Ui.S(20); } }
-        int ChipH { get { return Ui.LineHeight(ChipFont) + Ui.S(10); } }
-        Size ActionSize(int width) {
+        static Font DetailFont { get { return Ui.F(9.5f); } }
+        static string Dot { get { return "   ·   "; } }
+        int Pad { get { return Ui.S(20); } }
+        int Icon { get { return Ui.S(32); } }
+        int TextX { get { return Pad + Icon + Ui.S(16); } }
+        Size ActionSize() {
             if (Actions.Controls.Count == 0 || !Stack.IsVisibleChild(Actions)) return Size.Empty;
             int w = 0, h = 0;
             foreach (Control c in Actions.Controls) {
@@ -857,40 +826,40 @@ namespace Qashqai {
             }
             return w == 0 ? Size.Empty : new Size(w - Ui.S(8), h);
         }
-        bool Stacked(int width) { Size a = ActionSize(width); return a.Width > 0 && width - TextX - a.Width - Pad - Ui.S(20) < Ui.S(260); }
+        bool Stacked(int width) { Size a = ActionSize(); return a.Width > 0 && width - TextX - a.Width - Pad - Ui.S(20) < Ui.S(260); }
         int TextW(int width) {
-            Size a = ActionSize(width);
+            Size a = ActionSize();
             return Math.Max(Ui.S(80), width - TextX - Pad - (Stacked(width) || a.Width == 0 ? 0 : a.Width + Ui.S(20)));
         }
-        int ChipRows(int tw) {
+        int DetailRows(int tw) {
             if (chips.Count == 0) return 0;
-            int x = 0, rows = 1;
+            int x = 0, rows = 1, dot = Ui.TextWidth(Dot, DetailFont);
             foreach (var c in chips) {
-                int w = ChipWidth(c);
-                if (x > 0 && x + w > tw) { rows++; x = 0; }
-                x += w + Ui.S(8);
+                int w = Ui.TextWidth(c.Text, DetailFont);
+                if (x > 0 && x + dot + w > tw) { rows++; x = 0; }
+                x += (x > 0 ? dot : 0) + w;
             }
             return rows;
         }
-        int ChipWidth(Chip c) { return Ui.TextWidth(c.Text, ChipFont) + Ui.S(10) + Ui.S(8) + Ui.S(20); }
         int Content(int width) {
             int tw = TextW(width);
             int h = Ui.WrapHeight(title, TitleFont, tw);
-            if (sub != "") h += Ui.S(4) + Ui.WrapHeight(sub, SubFont, tw);
-            int rows = ChipRows(tw);
-            if (rows > 0) h += Ui.S(12) + rows * ChipH + (rows - 1) * Ui.S(6);
+            if (sub != "") h += Ui.S(2) + Ui.WrapHeight(sub, SubFont, tw);
+            int rows = DetailRows(tw);
+            if (rows > 0) h += Ui.S(8) + rows * Ui.LineHeight(DetailFont);
             return h;
         }
         public override Size GetPreferredSize(Size proposed) {
             int width = proposed.Width > 1 ? proposed.Width : 700;
-            int h = Math.Max(Icon, Content(width)) + 2 * Ui.S(24);
-            if (Stacked(width)) h += ActionSize(width).Height + Ui.S(16);
-            return new Size(width, Math.Max(Ui.S(116), h));
+            int h = Math.Max(Icon, Content(width)) + 2 * Ui.S(20);
+            if (Stacked(width)) h += ActionSize().Height + Ui.S(14);
+            else h = Math.Max(h, ActionSize().Height + 2 * Ui.S(20));
+            return new Size(width, Math.Max(Ui.S(80), h));
         }
         protected override void OnLayout(LayoutEventArgs e) {
-            Size a = ActionSize(Width);
-            if (a.Width == 0) { Actions.Visible = Actions.Controls.Count > 0; Actions.SetBounds(0, 0, 0, 0); return; }
-            if (Stacked(Width)) Actions.SetBounds(TextX, Height - Ui.S(24) - a.Height, Width - TextX - Pad, a.Height);
+            Size a = ActionSize();
+            if (a.Width == 0) { Actions.SetBounds(0, 0, 0, 0); return; }
+            if (Stacked(Width)) Actions.SetBounds(TextX, Height - Ui.S(20) - a.Height, Width - TextX - Pad, a.Height);
             else Actions.SetBounds(Width - Pad - a.Width, (Height - a.Height) / 2, a.Width + 1, a.Height);
             Actions.PerformLayout();
         }
@@ -898,53 +867,40 @@ namespace Qashqai {
             var g = e.Graphics;
             g.Clear(Ui.BackOf(this));
             Ui.Smooth(g);
-            Color tone = Tone;
-            float lift = Math.Max(1f, Ui.Sf(2));
-            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f - lift);
-            float radius = Ui.Sf(18);
-            Ui.Lift(g, r, radius, 70);
-            using (var path = Ui.Round(r, radius)) {
-                using (var b = new LinearGradientBrush(new RectangleF(0, 0, Math.Max(1, Width), Math.Max(1, Height)), Ui.Mix(Ui.CardBg, tone, 0.16f), Ui.Mix(Ui.CardBg, tone, 0.03f), 0f))
-                    g.FillPath(b, path);
-                g.SetClip(path);
-                using (var glow = new GraphicsPath()) {
-                    glow.AddEllipse(-Ui.S(80), -Ui.S(90), Ui.S(320), Ui.S(260));
-                    using (var b = new PathGradientBrush(glow) { CenterColor = Color.FromArgb(46, tone), SurroundColors = new[] { Color.FromArgb(0, tone) } }) g.FillPath(b, glow);
-                }
-                g.ResetClip();
-                using (var p = new Pen(Ui.Mix(Ui.Border, tone, 0.35f), 1f)) g.DrawPath(p, path);
-            }
-            int top = Ui.S(24);
+            Ui.Box(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Ui.Sf(8), Ui.CardBg, Ui.Border, 1f);
+            int top = Ui.S(20);
             int content = Content(Width);
-            int block = Math.Max(Icon, content);
-            int iy = top + (block - Icon) / 2;
+            int block = Stacked(Width) ? content : Math.Max(Icon, content);
+            int iy = Stacked(Width) ? top : top + (block - Icon) / 2;
             var ir = new Rectangle(Pad, iy, Icon, Icon);
-            using (var halo = new SolidBrush(Color.FromArgb(40, tone))) g.FillEllipse(halo, ir.X - Ui.S(6), ir.Y - Ui.S(6), ir.Width + Ui.S(12), ir.Height + Ui.S(12));
-            using (var b = new LinearGradientBrush(ir, Ui.Mix(tone, Color.White, 0.18f), Ui.Mix(tone, Color.Black, 0.25f), 90f)) g.FillEllipse(b, ir);
-            string mark = state == State.Ok ? Ui.IcCheck : state == State.Bad ? Ui.IcCancel : state == State.Warn ? Ui.IcWarn : state == State.Busy ? Ui.IcSync : glyph;
-            TextRenderer.DrawText(g, mark, Ui.Glyph(state == State.Ok || state == State.Bad ? 18 : 20), ir, Color.White, Ui.Center);
+            if (state == State.Wait || state == State.None) {
+                TextRenderer.DrawText(g, glyph, Ui.Glyph(17), ir, Ui.Muted, Ui.Center);
+            } else {
+                using (var b = new SolidBrush(StatusRow.ColorOf(state))) g.FillEllipse(b, ir.X + 0.5f, ir.Y + 0.5f, ir.Width - 1.5f, ir.Height - 1.5f);
+                string mark = state == State.Ok ? Ui.IcCheck : state == State.Bad ? Ui.IcCancel : state == State.Busy ? Ui.IcSync : null;
+                Color ink = Color.FromArgb(24, 24, 24);
+                if (mark != null) TextRenderer.DrawText(g, mark, Ui.Glyph(11), ir, ink, Ui.Center);
+                else TextRenderer.DrawText(g, state == State.Warn ? "!" : "i", Ui.Bold(12), ir, ink, Ui.Center);
+            }
             int tw = TextW(Width), x = TextX, y = top + (block - content) / 2;
             int th = Ui.WrapHeight(title, TitleFont, tw);
             TextRenderer.DrawText(g, title, TitleFont, new Rectangle(x, y, tw, th), Ui.Ink, Ui.Wrap);
             y += th;
             if (sub != "") {
                 int sh = Ui.WrapHeight(sub, SubFont, tw);
-                TextRenderer.DrawText(g, sub, SubFont, new Rectangle(x, y + Ui.S(4), tw, sh), Ui.Muted, Ui.Wrap);
-                y += Ui.S(4) + sh;
+                TextRenderer.DrawText(g, sub, SubFont, new Rectangle(x, y + Ui.S(2), tw, sh), Ui.Muted, Ui.Wrap);
+                y += Ui.S(2) + sh;
             }
             if (chips.Count > 0) {
-                y += Ui.S(12);
-                int cx = x, ch = ChipH;
+                y += Ui.S(8);
+                int lh = Ui.LineHeight(DetailFont), dot = Ui.TextWidth(Dot, DetailFont), cx = x;
                 foreach (var c in chips) {
-                    int w = ChipWidth(c);
-                    if (cx > x && cx + w > x + tw) { cx = x; y += ch + Ui.S(6); }
-                    Color ct = c.State == State.Wait || c.State == State.None ? Ui.Faint : StatusRow.ColorOf(c.State);
-                    var cr = new RectangleF(cx + 0.5f, y + 0.5f, Math.Min(w, tw) - 1, ch - 1);
-                    Ui.Box(g, cr, ch / 2f, Color.FromArgb(34, ct), Color.FromArgb(70, ct), 1f);
-                    int dot = Ui.S(8);
-                    using (var b = new SolidBrush(ct)) g.FillEllipse(b, cx + Ui.S(10), y + (ch - dot) / 2f, dot, dot);
-                    Ui.Label(g, c.Text, ChipFont, new Rectangle(cx + Ui.S(10) + dot + Ui.S(8), y, Math.Min(w, tw) - Ui.S(36), ch), c.State == State.Wait || c.State == State.None ? Ui.Muted : Ui.Ink);
-                    cx += w + Ui.S(8);
+                    int w = Ui.TextWidth(c.Text, DetailFont);
+                    if (cx > x && cx + dot + w > x + tw) { cx = x; y += lh; }
+                    if (cx > x) { TextRenderer.DrawText(g, Dot, DetailFont, new Point(cx, y), Ui.Faint, TextFormatFlags.NoPadding); cx += dot; }
+                    Color tc = c.State == State.Warn ? Ui.Warn : c.State == State.Bad ? Ui.Bad : c.State == State.Wait || c.State == State.None ? Ui.Faint : Ui.Muted;
+                    Ui.Label(g, c.Text, DetailFont, new Rectangle(cx, y, Math.Min(w + Ui.S(4), x + tw - cx), lh), tc);
+                    cx += w;
                 }
             }
         }
@@ -961,7 +917,7 @@ namespace Qashqai {
                 SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
                 this.owner = owner; Text = text; Cursor = Cursors.Hand; TabStop = true;
             }
-            public override Size GetPreferredSize(Size proposed) { return new Size(proposed.Width > 1 ? proposed.Width : 400, Ui.S(46)); }
+            public override Size GetPreferredSize(Size proposed) { return new Size(proposed.Width > 1 ? proposed.Width : 400, Ui.S(48)); }
             protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
             protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
             protected override void OnClick(EventArgs e) { owner.Toggle(); base.OnClick(e); }
@@ -974,14 +930,14 @@ namespace Qashqai {
                 g.Clear(Ui.BackOf(this));
                 Ui.Smooth(g);
                 var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-                Ui.Box(g, r, Ui.Sf(12), hover ? Ui.Mix(Ui.Page, Color.White, 0.05f) : Ui.Mix(Ui.Page, Color.White, 0.025f), Ui.Border, 1f);
+                Ui.Box(g, r, Ui.Sf(8), hover ? Ui.Mix(Ui.CardBg, Color.White, 0.04f) : Ui.CardBg, Ui.Border, 1f);
                 int d = Ui.S(16);
-                TextRenderer.DrawText(g, owner.open ? "" : "", Ui.Glyph(9f), new Rectangle(Ui.S(16), (Height - d) / 2, d, d), Ui.Muted, Ui.Center);
-                Ui.Label(g, Text, Ui.Semi(10), new Rectangle(Ui.S(42), 0, Width - Ui.S(58), Height), hover ? Ui.Ink : Ui.Mix(Ui.Muted, Ui.Ink, 0.4f));
-                if (Focused && ShowFocusCues) Ui.Box(g, new RectangleF(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 4), Ui.Sf(10), Color.Transparent, Color.FromArgb(150, Ui.Accent), Ui.Sf(1.5f));
+                Ui.Label(g, Text, Ui.F(10), new Rectangle(Ui.S(20), 0, Width - Ui.S(64), Height), Ui.Ink);
+                TextRenderer.DrawText(g, owner.open ? "" : "", Ui.Glyph(9f), new Rectangle(Width - Ui.S(20) - d, (Height - d) / 2, d, d), Ui.Muted, Ui.Center);
+                if (Focused && ShowFocusCues) Ui.Box(g, new RectangleF(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 4), Ui.Sf(6), Color.Transparent, Ui.Ink, Ui.Sf(1.5f));
             }
         }
-        public Fold(string title) : base(10) {
+        public Fold(string title) : base(4) {
             head = new Head(this, title);
             Body.Visible = false;
             Controls.Add(head);
@@ -1000,81 +956,82 @@ namespace Qashqai {
 
     internal interface IFit { void Refit(); }
 
-    internal class Grid : Panel {
-        public int Gap;
-        public int MinColumn = 300;
-        public Grid(int gap) {
-            Gap = Ui.S(gap);
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-        }
-        int Columns(int width) { return Math.Max(1, Math.Min(3, (width + Gap) / (Ui.S(MinColumn) + Gap))); }
-        int Arrange(int width, bool apply) {
-            var items = new List<Control>();
-            foreach (Control c in Controls) if (Stack.IsVisibleChild(c)) items.Add(c);
-            int cols = Columns(width), cw = (width - Gap * (cols - 1)) / cols, y = 0;
-            for (int i = 0; i < items.Count; i += cols) {
-                int h = 0;
-                for (int j = i; j < Math.Min(items.Count, i + cols); j++) h = Math.Max(h, items[j].GetPreferredSize(new Size(cw, 0)).Height);
-                if (apply) for (int j = i; j < Math.Min(items.Count, i + cols); j++) items[j].SetBounds((j - i) * (cw + Gap), y, cw, h);
-                y += h + Gap;
-            }
-            return Math.Max(0, y - Gap);
-        }
-        protected override void OnLayout(LayoutEventArgs e) { Arrange(Math.Max(10, ClientSize.Width), true); }
-        public override Size GetPreferredSize(Size proposed) {
-            int width = proposed.Width > 1 ? proposed.Width : Math.Max(Width, 10);
-            return new Size(width, Arrange(width, false));
-        }
-    }
-
-    internal class Tile : Card {
-        readonly string glyph, title;
+    internal class Tile : Panel {
+        readonly string glyph, title, badge;
         public readonly StatusRow Status;
         public readonly Flow Buttons = new Flow(8);
         readonly Txt about;
-        public Tile(string glyph, string title, string about, string number) {
-            this.glyph = glyph; this.title = title;
-            Gap = Ui.S(14);
-            Padding = new Padding(Ui.S(20), Ui.S(20) + Ui.S(44) + Ui.S(14), Ui.S(20), Ui.S(20));
+        public Tile(string glyph, string title, string about, string badge) {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+            BackColor = Ui.CardBg;
+            this.glyph = glyph; this.title = title; this.badge = badge;
             this.about = new Txt(about, Ui.F(9.5f), Ui.Muted);
             Status = new StatusRow(title);
+            Buttons.BackColor = Ui.CardBg;
             Controls.Add(this.about);
             Controls.Add(Status);
             Controls.Add(Buttons);
-            Number = number;
         }
-        public string Number;
         public Tile Add(params Control[] buttons) {
             foreach (var b in buttons) { var u = b as UiButton; if (u != null) u.Compact = true; }
             Buttons.Controls.AddRange(buttons); return this;
         }
-        protected override void OnLayout(LayoutEventArgs e) {
-            base.OnLayout(e);
-            if (!Stack.IsVisibleChild(Buttons)) return;
-            int h = Buttons.GetPreferredSize(new Size(Width - Padding.Horizontal, 0)).Height;
-            Buttons.SetBounds(Padding.Left, Height - Padding.Bottom - h - Ui.S(2), Width - Padding.Horizontal, h);
+        static Font TitleFont { get { return Ui.Semi(11); } }
+        static Font BadgeFont { get { return Ui.Semi(8.5f); } }
+        int Pad { get { return Ui.S(20); } }
+        int TextX { get { return Pad + Ui.S(24) + Ui.S(16); } }
+        Size ButtonSize() {
+            int w = 0, h = 0;
+            foreach (Control c in Buttons.Controls) {
+                if (!Stack.IsVisibleChild(c)) continue;
+                Size s = c.GetPreferredSize(Size.Empty);
+                w += s.Width + Ui.S(8); h = Math.Max(h, s.Height);
+            }
+            return w == 0 ? Size.Empty : new Size(w - Ui.S(8), h);
         }
+        bool Side(int width) { Size a = ButtonSize(); return a.Width > 0 && width - TextX - Pad - a.Width - Ui.S(24) >= Ui.S(280); }
+        int Arrange(int width, int height, bool apply) {
+            Size a = ButtonSize();
+            bool side = Side(width);
+            int tw = Math.Max(Ui.S(80), width - TextX - Pad - (side ? a.Width + Ui.S(24) : 0));
+            int y = Ui.S(16) + Ui.LineHeight(TitleFont) + Ui.S(2);
+            int ah = about.GetPreferredSize(new Size(tw, 0)).Height;
+            if (apply) about.SetBounds(TextX, y, tw, ah);
+            y += ah + Ui.S(10);
+            int sh = Status.GetPreferredSize(new Size(tw, 0)).Height;
+            if (apply) Status.SetBounds(TextX, y, tw, sh);
+            y += sh;
+            if (!side && a.Width > 0) {
+                y += Ui.S(12);
+                int bw = width - TextX - Pad, bh = Buttons.GetPreferredSize(new Size(bw, 0)).Height;
+                if (apply) Buttons.SetBounds(TextX, y, bw, bh);
+                y += bh;
+            }
+            y += Ui.S(16);
+            if (side && apply) Buttons.SetBounds(width - Pad - a.Width, (height - a.Height) / 2, a.Width + 1, a.Height);
+            if (!side && a.Width == 0 && apply) Buttons.SetBounds(0, 0, 0, 0);
+            return y;
+        }
+        protected override void OnLayout(LayoutEventArgs e) { Arrange(Width, Height, true); Buttons.PerformLayout(); }
         public override Size GetPreferredSize(Size proposed) {
-            Size s = base.GetPreferredSize(proposed);
-            return new Size(s.Width, s.Height + Ui.S(6));
+            int width = proposed.Width > 1 ? proposed.Width : Math.Max(Width, 400);
+            return new Size(width, Arrange(width, 0, false));
         }
-        protected override void OnPaintBackground(PaintEventArgs e) {
-            base.OnPaintBackground(e);
+        protected override void OnPaint(PaintEventArgs e) {
             var g = e.Graphics;
+            g.Clear(Ui.BackOf(this));
             Ui.Smooth(g);
-            State st = Status.Current;
-            Color tone = st == State.Ok ? Ui.Good : st == State.Warn ? Ui.Warn : st == State.Bad ? Ui.Bad : Ui.Accent;
-            int d = Ui.S(44), x = Ui.S(20), y = Ui.S(20);
-            var ir = new Rectangle(x, y, d, d);
-            using (var path = Ui.Round(ir, Ui.Sf(12)))
-            using (var b = new LinearGradientBrush(ir, Color.FromArgb(70, tone), Color.FromArgb(26, tone), 60f)) g.FillPath(b, path);
-            TextRenderer.DrawText(g, glyph, Ui.Glyph(15), ir, Ui.Mix(tone, Color.White, 0.25f), Ui.Center);
-            int tx = x + d + Ui.S(14), tw = Width - tx - Ui.S(20);
-            Font tf = Ui.Semi(12), nf = Ui.Semi(8.5f);
-            int th = Ui.LineHeight(tf), nh = Ui.LineHeight(nf);
-            int ty = y + (d - th - nh - Ui.S(2)) / 2;
-            Ui.Label(g, Number, nf, new Rectangle(tx, ty, tw, nh), Ui.Faint);
-            Ui.Label(g, title, tf, new Rectangle(tx, ty + nh + Ui.S(2), tw, th), Ui.Ink);
+            Ui.Box(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Ui.Sf(8), Ui.CardBg, Ui.Border, 1f);
+            int th = Ui.LineHeight(TitleFont), y = Ui.S(16);
+            TextRenderer.DrawText(g, glyph, Ui.Glyph(16), new Rectangle(Pad, y, Ui.S(24), th), Ui.Ink, Ui.Center);
+            int tw = Ui.TextWidth(title, TitleFont);
+            Ui.Label(g, title, TitleFont, new Rectangle(TextX, y, tw + Ui.S(4), th), Ui.Ink);
+            if (!String.IsNullOrEmpty(badge)) {
+                int bw = Ui.TextWidth(badge, BadgeFont) + Ui.S(14), bh = Ui.LineHeight(BadgeFont) + Ui.S(4);
+                var br = new RectangleF(TextX + tw + Ui.S(12) + 0.5f, y + (th - bh) / 2f + 0.5f, bw, bh);
+                Ui.Box(g, br, Ui.Sf(4), Ui.AccentSoft, Color.Transparent, 0);
+                TextRenderer.DrawText(g, badge, BadgeFont, Rectangle.Round(br), Ui.Mix(Ui.Accent, Color.White, 0.35f), Ui.Center);
+            }
         }
     }
 }
