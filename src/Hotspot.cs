@@ -131,7 +131,17 @@ namespace Qashqai {
             string owner;
             var owners = new List<string>();
             try { owners = Network.Owners(true, false, 53); } catch (Exception) { }
-            if (owners.Count == 0) { say("Порт 53 свободен."); return; }
+            bool proxyOn = hotspotMode && DnsProxyEnabled() != 0;
+            if (owners.Count == 0 && !proxyOn) { say("Порт 53 свободен."); return; }
+            if (owners.Count == 0) {
+                say("Хот-спот: отключаю DNS-прокси Windows (EnableDnsProxy = 0), чтобы он не занял порт 53…");
+                try { say(Network.StopHotspot()); } catch (Exception e) { say("Не удалось выключить хот-спот: " + e.GetBaseException().Message + " — продолжаю."); }
+                say(DisableDnsProxy());
+                if (!WaitPortFree(15, out owner))
+                    throw new InvalidOperationException("Порт 53 занят: " + owner + ". Закройте VPN, антивирус или программу, которая держит порт, и повторите.");
+                say("Порт 53 свободен.");
+                return;
+            }
             say("Порт 53 занят: " + String.Join("; ", owners.ToArray()));
             var python = PythonOn53();
             if (python.Count > 0) {
