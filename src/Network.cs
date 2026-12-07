@@ -164,7 +164,8 @@ namespace Qashqai {
             } catch (Exception e) { h.Problem = FactError(e); }
             return h;
         }
-        public sealed class Lan { public string Name, Address, Gateway; public bool Hotspot; public int Prefix; }
+        public sealed class Lan { public string Name, Address, Gateway; public bool Hotspot, Vpn; public int Prefix; }
+        static readonly System.Text.RegularExpressions.Regex VpnName = new System.Text.RegularExpressions.Regex(@"(?i)(xray|v2ray|happ|wintun|wireguard|wgd|openvpn|tap|tap-windows|tun|vpn|clash|sing-?box|outline|amnezia|zerotier|tailscale|hamachi|radmin|cloudflare warp)");
         public static List<Lan> Addresses() {
             var list = new List<Lan>();
             try {
@@ -178,14 +179,15 @@ namespace Qashqai {
                         if (!Usable(a.Address)) continue;
                         int prefix = 24;
                         try { prefix = a.PrefixLength; } catch (Exception) { }
-                        list.Add(new Lan { Name = n.Name, Address = a.Address.ToString(), Gateway = gw == null ? null : gw.ToString(), Hotspot = hot, Prefix = prefix });
+                        list.Add(new Lan { Name = n.Name, Address = a.Address.ToString(), Gateway = gw == null ? null : gw.ToString(), Hotspot = hot, Prefix = prefix, Vpn = !hot && (VpnName.IsMatch(n.Name ?? "") || VpnName.IsMatch(n.Description ?? "") || n.NetworkInterfaceType == NetworkInterfaceType.Ppp) });
                     }
                 }
             } catch (Exception) { }
-            return list.OrderByDescending(l => l.Gateway != null).ThenBy(l => l.Hotspot).ToList();
+            return list.OrderBy(l => l.Vpn).ThenByDescending(l => l.Gateway != null).ThenBy(l => l.Hotspot).ToList();
         }
         public static string PrimaryIPv4() {
-            var lan = Addresses().FirstOrDefault(l => l.Gateway != null && !l.Hotspot) ?? Addresses().FirstOrDefault();
+            var all = Addresses();
+            var lan = all.FirstOrDefault(l => l.Gateway != null && !l.Hotspot && !l.Vpn) ?? all.FirstOrDefault(l => !l.Vpn) ?? all.FirstOrDefault();
             return lan == null ? null : lan.Address;
         }
         public static string LocalAddressFor(IPAddress peer) {

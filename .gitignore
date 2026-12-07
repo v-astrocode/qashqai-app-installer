@@ -11,5 +11,5 @@ navibridge/build/
 navibridge/dist/
 
 # файлы магазина (закрытый ключ HTTPS и APK) не публикуются
-server/
-store/
+/server/
+/store/

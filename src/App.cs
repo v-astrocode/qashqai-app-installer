@@ -25,7 +25,7 @@ namespace Qashqai {
             bool created;
             using (var mutex = new Mutex(true, "Local\\QashqaiAppInstaller", out created)) {
                 if (!created && !mutex.WaitOne(TimeSpan.FromSeconds(6))) {
-                    MessageBox.Show("Мастер уже запущен — переключитесь на его окно.", "Qashqai", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("Мастер уже запущен. Переключитесь на его окно.", "Qashqai", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return 0;
                 }
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -35,6 +35,7 @@ namespace Qashqai {
                 Application.SetCompatibleTextRenderingDefault(false);
                 using (var g = Graphics.FromHwnd(IntPtr.Zero)) Ui.Scale = g.DpiX / 96f;
                 Settings.Load();
+                if (Embedded.Root == null) Journal.Write("Встроенных файлов нет.");
                 Journal.Write("Запуск мастера " + Assembly.GetExecutingAssembly().GetName().Version + " из " + AppDomain.CurrentDomain.BaseDirectory);
                 Application.Run(new Wizard());
                 try { mutex.ReleaseMutex(); } catch (Exception) { }
@@ -52,7 +53,6 @@ namespace Qashqai {
         static string File0 { get { return Path.Combine(Folder, "settings.txt"); } }
         public static Mode Mode;
         public static bool CertsDone;
-        public static string StoreDir;
         public static void Load() {
             try {
                 if (!File.Exists(File0)) return;
@@ -62,7 +62,6 @@ namespace Qashqai {
                     string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
                     if (k == "mode") Mode = v == "router" ? Mode.Router : v == "hotspot" ? Mode.Hotspot : Mode.None;
                     if (k == "certs") CertsDone = v == "1";
-                    if (k == "store") { StoreDir = v; StoreFiles.Custom = v; }
                 }
             } catch (Exception) { }
         }
@@ -71,8 +70,7 @@ namespace Qashqai {
                 Directory.CreateDirectory(Folder);
                 File.WriteAllLines(File0, new[] {
                     "mode=" + (Mode == Mode.Router ? "router" : Mode == Mode.Hotspot ? "hotspot" : ""),
-                    "certs=" + (CertsDone ? "1" : "0"),
-                    "store=" + (StoreDir ?? "")
+                    "certs=" + (CertsDone ? "1" : "0")
                 });
             } catch (Exception) { }
         }
@@ -126,7 +124,7 @@ namespace Qashqai {
                 Directory.CreateDirectory(Path.GetDirectoryName(to));
                 File.Copy(file, to, true);
             }
-            if (!Written(drive.Root)) throw new IOException("После записи файлов на флешке не видно — проверьте её и повторите.");
+            if (!Written(drive.Root)) throw new IOException("После записи файлов на флешке нет. Проверьте флешку и повторите.");
             return "Сертификаты записаны на " + drive.Root.TrimEnd('\\') + ". Извлеките флешку и вставьте в магнитолу.";
         }
     }

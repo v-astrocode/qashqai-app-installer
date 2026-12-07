@@ -72,7 +72,7 @@ namespace Qashqai {
                     "). Проверьте: магнитола в той же сети, в приложении «ADB по воздуху» отладка включена, IP верный.");
             Thread.Sleep(800);
             if (Sh(adb, endpoint, 8, "echo alive").IndexOf("unauthorized", StringComparison.OrdinalIgnoreCase) >= 0)
-                throw new InvalidOperationException("Магнитола просит разрешить отладку — подтвердите запрос на её экране и нажмите «Подключить» ещё раз.");
+                throw new InvalidOperationException("Магнитола просит разрешить отладку. Подтвердите запрос на её экране и подключитесь ещё раз.");
             if (!Sh(adb, endpoint, 8, "id").Contains("uid=0")) {
                 if (log != null) log("Получаю root (adbd на магнитоле перезапустится)…");
                 try { Adb.Run(adb, 10, null, "-s", endpoint, "root"); } catch (Exception) { }
@@ -104,7 +104,7 @@ namespace Qashqai {
                     try { return Connect(adb, ip, log); } catch (Exception e) { if (log != null) log(e.Message); }
                 }
             }
-            throw new InvalidOperationException("Магнитола с открытым ADB (порт 5555) в сети не найдена. Проверьте, что она подключена к той же Wi-Fi-сети и в «ADB по воздуху» включена отладка. Или введите IP вручную.");
+            throw new InvalidOperationException("Магнитола с открытым ADB (порт 5555) в сети не найдена. Проверьте, что она в той же сети и в «ADB по воздуху» включена отладка, или нажмите «Ввести IP…».");
         }
 
         public static UnitInfo Info(string adb, string serial) {
@@ -171,7 +171,8 @@ namespace Qashqai {
 
         public static string InstallNavi(string adb, string serial, Action<string> log) {
             string apk = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NaviBridge.apk");
-            if (!File.Exists(apk)) throw new IOException("NaviBridge.apk не найден рядом с мастером. Положите его в одну папку с QashqaiAppInstaller.exe.");
+            if (!File.Exists(apk)) apk = Embedded.Path0("NaviBridge.apk");
+            if (apk == null) throw new IOException("NaviBridge.apk не найден.");
             string version = Version(adb, serial, "com.autonavi.amapauto");
             if (version.Contains("yandex-bridge"))
                 return Finish(adb, serial, log);
@@ -251,7 +252,7 @@ namespace Qashqai {
             bool ok = version.Contains("yandex-bridge") && start.IndexOf("Error", StringComparison.OrdinalIgnoreCase) < 0;
             string yandex = Sh(adb, serial, 10, "pm list packages ru.yandex.yandexnavi");
             string note = yandex.Contains("package:") ? "Яндекс.Навигатор установлен." :
-                "Яндекс.Навигатора пока нет — кнопка NAV откроет RuStore, поставьте Навигатор оттуда.";
+                "Яндекс.Навигатора нет: кнопка NAV откроет RuStore. Установите Навигатор оттуда.";
             if (log != null) log(start.Trim());
             return ok ? "Готово: кнопка NAV открывает Яндекс.Навигатор (NaviBridge " + version + "). " + note :
                 "NaviBridge установлен, но запуск не подтверждён (" + start.Trim() + "). " + note;

@@ -186,6 +186,20 @@ namespace Qashqai {
                     Check(DnsRedirect.ParseA(answer, answer.Length) == "192.168.137.99", "DNS over TCP redirects too");
                 }
             }
+            string unpack = Path.Combine(Path.GetTempPath(), "Qashqai-files-" + Guid.NewGuid().ToString("N"));
+            try {
+                string got = Embedded.Extract(unpack);
+                Check(got == unpack && File.Exists(Path.Combine(unpack, "store", "catalog.json")) && File.Exists(Path.Combine(unpack, "store", "certs", "server.key"))
+                    && File.Exists(Path.Combine(unpack, "usb", "Autoboot_VerityCert")) && File.Exists(Path.Combine(unpack, "usb", "cert", "com.szlanyou.usercenter", "stair.cer"))
+                    && new FileInfo(Path.Combine(unpack, "NaviBridge.apk")).Length > 100000 && StoreFiles.Valid(Path.Combine(unpack, "store")), "embedded store, certificates and NaviBridge unpack");
+                DateTime first = File.GetLastWriteTimeUtc(Path.Combine(unpack, "store", "apks", "AdbEnabler.apk"));
+                Embedded.Extract(unpack);
+                Check(File.GetLastWriteTimeUtc(Path.Combine(unpack, "store", "apks", "AdbEnabler.apk")) == first, "unchanged embedded files are not rewritten");
+                using (var embedded = new StoreServer(Path.Combine(unpack, "store"), 0, FreePort())) {
+                    embedded.Start();
+                    Check(embedded.Https && embedded.Apps().Count == 1 && embedded.Apps()[0].Present, "embedded store starts with HTTPS and ADB по воздуху");
+                }
+            } finally { try { Directory.Delete(unpack, true); } catch (Exception) { } }
             TestStore();
             string report = Network.Report();
             Check(report.Contains("IPv4") && report.Contains("UDP IPv4") && report.Contains("TCP IPv6"),"live Windows network report");

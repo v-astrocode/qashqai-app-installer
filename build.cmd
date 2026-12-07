@@ -14,6 +14,12 @@ for %%C in (System.Runtime System.Runtime.WindowsRuntime System.Runtime.InteropS
   for /d %%D in ("%gac%\%%C\v4.0_*") do set "%%C=%%~fD\%%C.dll"
 )
 set "res=/resource:assets\app.ico,Qashqai.app.ico /resource:assets\logo.png,Qashqai.logo.png"
+set "res=%res% /resource:embedded/store/catalog.json,files/store/catalog.json /resource:embedded/store/apks/AdbEnabler.apk,files/store/apks/AdbEnabler.apk"
+set "res=%res% /resource:embedded/store/certs/server.crt,files/store/certs/server.crt /resource:embedded/store/certs/server.key,files/store/certs/server.key"
+set "res=%res% /resource:usb-certificates/Autoboot_VerityCert,files/usb/Autoboot_VerityCert"
+set "res=%res% /resource:usb-certificates/cert/com.szlanyou.usercenter/stair.cer,files/usb/cert/com.szlanyou.usercenter/stair.cer"
+set "res=%res% /resource:usb-certificates/cert/com.szlanyou.usercenter/second.cer,files/usb/cert/com.szlanyou.usercenter/second.cer"
+set "res=%res% /resource:NaviBridge.apk,files/NaviBridge.apk"
 set "target=/target:winexe /out:QashqaiAppInstaller.exe /win32icon:assets\app.ico /win32manifest:assets\app.manifest"
 set "tests="
 if /i "%~1"=="test" (

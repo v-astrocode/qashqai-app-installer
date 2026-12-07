@@ -14,12 +14,10 @@ using System.Threading;
 
 namespace Qashqai {
     internal static class StoreFiles {
-        public static string Custom;
         public static bool Valid(string dir) {
             return !String.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "catalog.json")) && Directory.Exists(Path.Combine(dir, "apks"));
         }
         public static string Locate() {
-            if (Valid(Custom)) return Custom;
             string root = AppDomain.CurrentDomain.BaseDirectory;
             foreach (string near in new[] { Path.Combine(root, "server"), Path.Combine(root, "store") })
                 if (Valid(near)) return near;
@@ -30,7 +28,8 @@ namespace Qashqai {
                 var parent = Directory.GetParent(dir);
                 dir = parent == null ? null : parent.FullName;
             }
-            return null;
+            string inside = Embedded.Path0("store");
+            return Valid(inside) ? inside : null;
         }
         public static string UsbFolder() {
             string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -42,6 +41,8 @@ namespace Qashqai {
                 var parent = Directory.GetParent(dir);
                 dir = parent == null ? null : parent.FullName;
             }
+            string inside = Embedded.Path0("usb");
+            if (inside != null) dirs.Add(inside);
             return dirs.FirstOrDefault(d => File.Exists(Path.Combine(d, "Autoboot_VerityCert")) && Directory.Exists(Path.Combine(d, "cert")));
         }
     }
