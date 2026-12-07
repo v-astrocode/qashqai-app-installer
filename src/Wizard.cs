@@ -74,14 +74,14 @@ namespace Qashqai {
             "Выберите, как соединить компьютер и магнитолу.",
             "Подключите компьютер и магнитолу к одной сети.",
             "Установите сертификаты с флешки. Один раз на магнитолу.",
-            "Нажмите «Запустить магазин». Все строки должны стать зелёными.",
+            "Магазин запускается сам при открытии шага. Все строки должны стать зелёными.",
             "Установите «ADB по воздуху» из магазина магнитолы и включите в нём отладку.",
             "Подключите магнитолу по Wi-Fi, порт 5555. В «ADB по воздуху» должна быть включена отладка.",
             "Выполняйте сверху вниз. Первым — «Отключить xml_check».",
             "Магазин работает, пока открыто окно мастера."
         };
         int step;
-        bool busy, refreshing, closed, userNavigated, firstRefresh = true, allowClose;
+        bool busy, refreshing, closed, userNavigated, firstRefresh = true, allowClose, autoStarted;
         Snap snap = new Snap();
         StoreServer server;
         DnsRedirect dns;
@@ -226,6 +226,10 @@ namespace Qashqai {
             FitPage();
             LayoutBar();
             nav.Invalidate();
+            if (step == 3 && !autoStarted && !busy && server == null && dns == null && Settings.Mode != Mode.None && Hotspot.IsAdmin() && IsHandleCreated) {
+                autoStarted = true;
+                BeginInvoke((Action)(async () => { try { await StartStore(); } catch (Exception e) { Say(State.Bad, e.GetBaseException().Message); } }));
+            }
         }
 
         UiButton Btn(string text, string glyph, Look look, Func<Task> click) {
@@ -643,6 +647,7 @@ namespace Qashqai {
             bool builtIn = dir != null && Embedded.Root != null && dir.StartsWith(Embedded.Root, StringComparison.OrdinalIgnoreCase);
             if (dir == null) folderRow.Set(State.Bad, "Файлы магазина не найдены", "Встроенные файлы не распаковались. Подробности в журнале.");
             else folderRow.Set(State.Ok, builtIn ? "Файлы магазина: встроенные" : "Файлы магазина: папка комплекта", dir);
+            folderRow.Visible = dir == null;
             if (dns != null) dnsRow.Set(State.Ok, "DNS-подмена работает (порт 53)", "Домены магазина → этот компьютер. Остальное → обычный DNS. Запросов магазина: " + dns.Hits + ".");
             else if (snap.Port53.Count > 0) dnsRow.Set(State.Warn, "Порт 53 занят", String.Join("; ", snap.Port53.ToArray()) + ". Мастер освободит его при запуске.");
             else dnsRow.Set(State.Wait, "DNS-подмена не запущена", null);
