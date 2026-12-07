@@ -16,6 +16,15 @@ function Rounded([double]$x, [double]$y, [double]$w, [double]$h, [double]$r) {
     $p
 }
 
+function Chrome($rect) {
+    $b = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, (Col 255 255 255 255), (Col 255 80 84 92), 90.0)
+    $blend = New-Object System.Drawing.Drawing2D.ColorBlend(6)
+    $blend.Colors = @((Col 255 252 253 255), (Col 255 214 218 226), (Col 255 150 156 168), (Col 255 86 90 100), (Col 255 168 174 186), (Col 255 236 239 244))
+    $blend.Positions = @([float]0, [float]0.3, [float]0.48, [float]0.52, [float]0.78, [float]1)
+    $b.InterpolationColors = $blend
+    $b
+}
+
 function Draw([int]$Z) {
     $bmp = New-Object System.Drawing.Bitmap($Z, $Z, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -29,71 +38,66 @@ function Draw([int]$Z) {
     $w = $Z - 2 * $m
     $tile = Rounded $m $m $w $w ($w * 0.235)
     $rect = New-Object System.Drawing.RectangleF((F $m), (F $m), (F $w), (F $w))
-    $bg = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, (Col 255 79 70 229), (Col 255 6 182 212), 50.0)
-    $blend = New-Object System.Drawing.Drawing2D.ColorBlend(3)
-    $blend.Colors = @((Col 255 67 56 202), (Col 255 59 110 230), (Col 255 8 178 210))
-    $blend.Positions = @([float]0, [float]0.5, [float]1)
-    $bg.InterpolationColors = $blend
+    $bg = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, (Col 255 44 47 56), (Col 255 10 11 14), 90.0)
     $g.FillPath($bg, $tile)
     $g.SetClip($tile)
 
     $glowPath = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $glowPath.AddEllipse((F (-$Z * 0.35)), (F (-$Z * 0.45)), (F ($Z * 1.2)), (F ($Z * 1.0)))
+    $glowPath.AddEllipse((F (-$Z * 0.2)), (F (-$Z * 0.55)), (F ($Z * 1.4)), (F ($Z * 1.05)))
     $glow = New-Object System.Drawing.Drawing2D.PathGradientBrush($glowPath)
-    $glow.CenterColor = Col 34 255 255 255
+    $glow.CenterColor = Col 40 255 255 255
     $glow.SurroundColors = @((Col 0 255 255 255))
     $g.FillPath($glow, $glowPath)
 
-    if ($small) { $sx = 0.13; $sy = 0.25; $sw = 0.74; $sh = 0.50; $sr = 0.10 }
-    else        { $sx = 0.17; $sy = 0.27; $sw = 0.66; $sh = 0.42; $sr = 0.075 }
-    $stroke = [Math]::Max(1.6, $Z * 0.052)
-    $screen = Rounded ($Z * $sx) ($Z * $sy) ($Z * $sw) ($Z * $sh) ($Z * $sr)
-    $g.FillPath((New-Object System.Drawing.SolidBrush((Col 46 255 255 255))), $screen)
-    $pen = New-Object System.Drawing.Pen((Col 255 255 255 255), (F $stroke))
-    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-    $g.DrawPath($pen, $screen)
-
-    $cx = $Z * 0.5
-    if ($small) { $top = 0.08; $shaftW = 0.17; $headW = 0.46; $headTop = 0.38; $tip = 0.66 }
-    else        { $top = 0.11; $shaftW = 0.12; $headW = 0.34; $headTop = 0.40; $tip = 0.60 }
-    $arrow = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $pts = @(
-        (New-Object System.Drawing.PointF((F ($cx - $Z * $shaftW / 2)), (F ($Z * $top)))),
-        (New-Object System.Drawing.PointF((F ($cx + $Z * $shaftW / 2)), (F ($Z * $top)))),
-        (New-Object System.Drawing.PointF((F ($cx + $Z * $shaftW / 2)), (F ($Z * $headTop)))),
-        (New-Object System.Drawing.PointF((F ($cx + $Z * $headW / 2)), (F ($Z * $headTop)))),
-        (New-Object System.Drawing.PointF((F $cx), (F ($Z * $tip)))),
-        (New-Object System.Drawing.PointF((F ($cx - $Z * $headW / 2)), (F ($Z * $headTop)))),
-        (New-Object System.Drawing.PointF((F ($cx - $Z * $shaftW / 2)), (F ($Z * $headTop))))
-    )
-    $arrow.AddPolygon($pts)
-    $knock = New-Object System.Drawing.Pen($bg, (F ([Math]::Max(2.0, $Z * 0.075))))
-    $knock.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-    $g.DrawPath($knock, $arrow)
-    $g.FillPath((New-Object System.Drawing.SolidBrush((Col 46 255 255 255))), $arrow) | Out-Null
+    if ($small) { $cx = 0.47; $cy = 0.47; $r = 0.33; $sw = 0.16 } else { $cx = 0.475; $cy = 0.465; $r = 0.315; $sw = 0.095 }
+    $ring = New-Object System.Drawing.RectangleF((F ($Z * ($cx - $r))), (F ($Z * ($cy - $r))), (F ($Z * 2 * $r)), (F ($Z * 2 * $r)))
+    $outer = New-Object System.Drawing.RectangleF((F ($Z * ($cx - $r - $sw / 2))), (F ($Z * ($cy - $r - $sw / 2))), (F ($Z * (2 * $r + $sw))), (F ($Z * (2 * $r + $sw))))
     if (-not $small) {
-        $g.TranslateTransform(0, (F ($Z * 0.012)))
-        $g.FillPath((New-Object System.Drawing.SolidBrush((Col 70 20 20 60))), $arrow)
+        $g.TranslateTransform(0, (F ($Z * 0.018)))
+        $g.DrawEllipse((New-Object System.Drawing.Pen((Col 120 0 0 0), (F ($Z * $sw)))), $ring)
         $g.ResetTransform()
     }
-    $g.FillPath((New-Object System.Drawing.SolidBrush((Col 255 255 255 255))), $arrow)
+    $ringPen = New-Object System.Drawing.Pen((Chrome $outer), (F ($Z * $sw)))
+    $g.DrawEllipse($ringPen, $ring)
+    if (-not $small) {
+        $g.DrawEllipse((New-Object System.Drawing.Pen((Col 90 255 255 255), (F ([Math]::Max(1.0, $Z * 0.007))))), $outer)
+    }
+
+    $a = [Math]::PI / 4
+    $x1 = $cx + ($r - $sw * 0.2) * [Math]::Cos($a); $y1 = $cy + ($r - $sw * 0.2) * [Math]::Sin($a)
+    $len = if ($small) { 0.14 } else { 0.135 }
+    $x2 = $x1 + $len * [Math]::Cos($a); $y2 = $y1 + $len * [Math]::Sin($a)
+    $x0 = $x1 - ($sw * 0.75) * [Math]::Cos($a); $y0 = $y1 - ($sw * 0.75) * [Math]::Sin($a)
+    $tw = if ($small) { 0.17 } else { 0.125 }
+    $cut = New-Object System.Drawing.Pen($bg, (F ($Z * ($tw + 0.06))))
+    $cut.StartCap = [System.Drawing.Drawing2D.LineCap]::Round; $cut.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $g.DrawLine($cut, (F ($Z * $x0)), (F ($Z * $y0)), (F ($Z * $x2)), (F ($Z * $y2)))
+    $tailRect = New-Object System.Drawing.RectangleF((F ($Z * $x0)), (F ($Z * $y0)), (F ($Z * ($x2 - $x0) + 1)), (F ($Z * ($y2 - $y0) + 1)))
+    $red = New-Object System.Drawing.Drawing2D.LinearGradientBrush($tailRect, (Col 255 238 40 66), (Col 255 150 0 30), 45.0)
+    $tail = New-Object System.Drawing.Pen($red, (F ($Z * $tw)))
+    $tail.StartCap = [System.Drawing.Drawing2D.LineCap]::Round; $tail.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $g.DrawLine($tail, (F ($Z * $x0)), (F ($Z * $y0)), (F ($Z * $x2)), (F ($Z * $y2)))
 
     if (-not $small) {
-        $bar = Rounded ($Z * 0.33) ($Z * 0.765) ($Z * 0.34) ($Z * 0.065) ($Z * 0.0325)
-        $g.FillPath((New-Object System.Drawing.SolidBrush((Col 235 255 255 255))), $bar)
-        $knob = New-Object System.Drawing.SolidBrush((Col 200 255 255 255))
-        $kr = $Z * 0.042
-        $g.FillEllipse($knob, (F ($Z * 0.215 - $kr)), (F ($Z * 0.7975 - $kr)), (F (2 * $kr)), (F (2 * $kr)))
-        $g.FillEllipse($knob, (F ($Z * 0.785 - $kr)), (F ($Z * 0.7975 - $kr)), (F (2 * $kr)), (F (2 * $kr)))
-    } else {
-        $bar = Rounded ($Z * 0.30) ($Z * 0.81) ($Z * 0.40) ([Math]::Max(1.5, $Z * 0.09)) ($Z * 0.045)
-        $g.FillPath((New-Object System.Drawing.SolidBrush((Col 235 255 255 255))), $bar)
+        $top = $cy - 0.15; $headTop = $cy + 0.005; $tip = $cy + 0.125; $shaftW = 0.075; $headW = 0.21
+        $c = $Z * $cx
+        $arrow = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $arrow.AddPolygon(@(
+            (New-Object System.Drawing.PointF((F ($c - $Z * $shaftW / 2)), (F ($Z * $top)))),
+            (New-Object System.Drawing.PointF((F ($c + $Z * $shaftW / 2)), (F ($Z * $top)))),
+            (New-Object System.Drawing.PointF((F ($c + $Z * $shaftW / 2)), (F ($Z * $headTop)))),
+            (New-Object System.Drawing.PointF((F ($c + $Z * $headW / 2)), (F ($Z * $headTop)))),
+            (New-Object System.Drawing.PointF((F $c), (F ($Z * $tip)))),
+            (New-Object System.Drawing.PointF((F ($c - $Z * $headW / 2)), (F ($Z * $headTop)))),
+            (New-Object System.Drawing.PointF((F ($c - $Z * $shaftW / 2)), (F ($Z * $headTop))))))
+        $ab = $arrow.GetBounds()
+        $g.FillPath((Chrome $ab), $arrow)
     }
 
     if (-not $small) {
         $g.ResetClip()
         $edge = Rounded ($m + 0.5) ($m + 0.5) ($w - 1) ($w - 1) ($w * 0.235)
-        $g.DrawPath((New-Object System.Drawing.Pen((Col 60 255 255 255), (F ([Math]::Max(1.0, $Z * 0.006))))), $edge)
+        $g.DrawPath((New-Object System.Drawing.Pen((Col 50 255 255 255), (F ([Math]::Max(1.0, $Z * 0.006))))), $edge)
     }
     $g.Dispose()
     $bmp
