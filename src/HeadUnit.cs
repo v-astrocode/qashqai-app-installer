@@ -155,7 +155,7 @@ namespace Qashqai {
             Sh(adb, serial, 10, "while iptables -t nat -D OUTPUT -j QDNS 2>/dev/null; do :; done; iptables -t nat -F QDNS 2>/dev/null; iptables -t nat -X QDNS 2>/dev/null; true");
         }
 
-        static string EnsureRoot(string adb, string serial, Action<string> log) {
+        internal static string EnsureRoot(string adb, string serial, Action<string> log) {
             string id = Sh(adb, serial, 8, "id");
             if (id.Contains("uid=0")) return id;
             if (log != null) log("Запрашиваю root у магнитолы (adbd перезапустится)…");
@@ -254,7 +254,7 @@ namespace Qashqai {
             try { return Adb.Run(adb, 180, null, "-s", serial, "install", "-r", "-d", apk); }
             catch (IOException e) { return e.Message; }
         }
-        static bool WaitForDevice(string adb, string serial, Action<string> log) {
+        internal static bool WaitForDevice(string adb, string serial, Action<string> log) {
             Thread.Sleep(30000);
             var started = DateTime.Now;
             int lastNote = 30;

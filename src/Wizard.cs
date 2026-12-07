@@ -18,26 +18,37 @@ namespace Qashqai {
             SetStyle(ControlStyles.Selectable, false);
             this.number = number; Text = text; Font = Ui.F(10);
         }
-        const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
+        static int Dot { get { return Ui.S(22); } }
+        static int TextX { get { return Dot + Ui.S(12); } }
+        int TextTop { get { return Math.Max(0, (Dot - Ui.LineHeight(Font)) / 2); } }
         public override Size GetPreferredSize(Size proposed) {
             int width = proposed.Width > 1 ? proposed.Width : 500;
-            int h = TextRenderer.MeasureText(Text, Font, new Size(width - Ui.S(36), Int32.MaxValue), Wrap).Height;
-            return new Size(width, Math.Max(Ui.S(24), h + Ui.S(2)));
+            int h = TextTop + Ui.WrapHeight(Text, Font, width - TextX);
+            return new Size(width, Math.Max(Dot, h) + Ui.S(2));
         }
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); if (Parent != null) Parent.PerformLayout(); }
         protected override void OnPaint(PaintEventArgs e) {
             var g = e.Graphics;
-            g.Clear(Ui.BackOf(this));
+            Color back = Ui.BackOf(this);
+            g.Clear(back);
             Ui.Smooth(g);
-            var r = new Rectangle(0, Ui.S(1), Ui.S(22), Ui.S(22));
-            using (var b = new SolidBrush(Ui.AccentSoft)) g.FillEllipse(b, r);
-            TextRenderer.DrawText(g, number, Ui.Semi(9), r, Ui.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(Ui.S(36), Ui.S(2), Width - Ui.S(36), Height), Ui.Ink, Wrap);
+            var r = new Rectangle(0, 0, Dot, Dot);
+            using (var b = new SolidBrush(Ui.Mix(back, Ui.Graphite, 0.08f))) g.FillEllipse(b, r.X + 0.5f, r.Y + 0.5f, r.Width - 1.5f, r.Height - 1.5f);
+            TextRenderer.DrawText(g, number, Ui.Semi(8.5f), r, Ui.Graphite, Ui.Center);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(TextX, TextTop, Width - TextX, Height - TextTop), Ui.Ink, Ui.Wrap);
         }
     }
 
     internal sealed class Bar : Panel {
+        public Action Arrange;
+        bool arranging;
         public Bar() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true); BackColor = Color.White; }
+        protected override void OnLayout(LayoutEventArgs e) {
+            base.OnLayout(e);
+            if (arranging || Arrange == null) return;
+            arranging = true;
+            try { Arrange(); } finally { arranging = false; }
+        }
         protected override void OnPaint(PaintEventArgs e) {
             base.OnPaint(e);
             using (var p = new Pen(Ui.Border)) e.Graphics.DrawLine(p, 0, 0, Width, 0);
@@ -59,13 +70,13 @@ namespace Qashqai {
         readonly StepNav nav = new StepNav();
         readonly Panel scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Ui.Page };
         readonly Stack header = new Stack(4) { Dock = DockStyle.Top, BackColor = Ui.Page };
-        readonly Txt stepNo = new Txt("", Ui.Semi(9), Ui.Accent), title = new Txt("", Ui.Semi(19), Ui.Ink), lead = new Txt("", Ui.F(10.5f), Ui.Muted);
+        readonly Txt stepNo = new Txt("", Ui.Semi(8.5f), Ui.Accent), title = new Txt("", Ui.Semi(20), Ui.Ink), lead = new Txt("", Ui.F(10.5f), Ui.Muted);
         readonly Bar bar = new Bar { Dock = DockStyle.Bottom };
         readonly Spinner spinner = new Spinner();
         readonly Txt outcome = new Txt("", Ui.F(9.5f), Ui.Muted);
         readonly UiButton back, next, logToggle;
-        readonly Panel logPanel = new Panel { Dock = DockStyle.Bottom, BackColor = Color.FromArgb(12, 16, 32), Visible = false };
-        readonly RichTextBox log = new RichTextBox { ReadOnly = true, BorderStyle = BorderStyle.None, Dock = DockStyle.Fill, BackColor = Color.FromArgb(12, 16, 32), ForeColor = Color.FromArgb(200, 210, 228), DetectUrls = false, WordWrap = true };
+        readonly Panel logPanel = new Panel { Dock = DockStyle.Bottom, BackColor = Color.FromArgb(22, 24, 30), Visible = false };
+        readonly RichTextBox log = new RichTextBox { ReadOnly = true, BorderStyle = BorderStyle.None, Dock = DockStyle.Fill, BackColor = Color.FromArgb(22, 24, 30), ForeColor = Color.FromArgb(204, 209, 218), DetectUrls = false, WordWrap = true };
         readonly Timer timer = new Timer { Interval = 4000 };
         readonly List<Control> actions = new List<Control>();
         readonly Stack[] pages = new Stack[8];
@@ -99,11 +110,17 @@ namespace Qashqai {
         Choice chRouter, chHotspot;
         Stack routerBox, hotspotBox, routerDns, hotspotDns;
         StatusRow lanRow, hotRow, hotClientsRow, usbRow, certRow, dnsRow, httpRow, httpsRow, catalogRow, proxyRow, folderRow, vpnRow, unitDnsRow,
-            seenRow, listRow, dlRow, toolsRow, devRow, xmlRow, naviRow, amapRow, apkRow, deviceLine;
+            seenRow, listRow, dlRow, toolsRow, devRow, xmlRow, naviRow, amapRow, apkRow, deviceLine, appsRow, localeRow;
+        Stack appsList;
+        List<StockApp> stock;
+        UnitLocale locale;
+        string scannedSerial;
+        bool scanning;
         Field pcIp, ssid, pass, dnsIp;
         Txt feedText, unitText;
         ComboBox drives, devices;
-        UiButton hotOn, writeUsb, certDone, startStore, stopStore, findUnit, byIp, pairBtn, xmlBtn, naviBtn, amapBtn, amapBack, apkBtn, restoreProxy;
+        UiButton hotOn, writeUsb, certDone, startStore, stopStore, findUnit, byIp, pairBtn, xmlBtn, naviBtn, amapBtn, amapBack, apkBtn, restoreProxy,
+            appsOff, appsBack, appsScan, ruBtn, timeBtn;
         Card toolsCard, proxyCard, deviceCard;
         StatusRow[] summary;
 
@@ -124,18 +141,19 @@ namespace Qashqai {
             back = new UiButton("Назад", Ui.IcBack, Look.Secondary);
             next = new UiButton("Далее", null, Look.Primary);
             logToggle = new UiButton("Журнал", Ui.IcLog, Look.Ghost);
-            back.Click += (s, e) => Go(step - 1);
-            next.Click += (s, e) => Go(step + 1);
+            back.Click += (s, e) => Go(Previous(step));
+            next.Click += (s, e) => Go(Following(step));
             logToggle.Click += (s, e) => { logPanel.Visible = !logPanel.Visible; };
             log.Font = Ui.Mono(9.5f);
             logPanel.Height = Ui.S(190);
-            logPanel.Padding = new Padding(Ui.S(16), Ui.S(10), Ui.S(8), Ui.S(10));
+            logPanel.Padding = new Padding(Ui.S(24), Ui.S(12), Ui.S(8), Ui.S(12));
             logPanel.Controls.Add(log);
             bar.Height = Ui.S(72);
             spinner.Size = new Size(Ui.S(22), Ui.S(22));
             bar.Controls.AddRange(new Control[] { spinner, outcome, logToggle, back, next });
             bar.Resize += (s, e) => LayoutBar();
-            header.Padding = new Padding(Ui.S(40), Ui.S(30), Ui.S(40), Ui.S(14));
+            bar.Arrange = LayoutBar;
+            header.Padding = new Padding(Ui.S(40), Ui.S(32), Ui.S(40), Ui.S(18));
             header.Controls.AddRange(new Control[] { stepNo, title, lead });
 
             var content = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Page };
@@ -145,6 +163,8 @@ namespace Qashqai {
             content.Controls.Add(header);
             nav.Dock = DockStyle.Left;
             nav.Width = Ui.S(272);
+            nav.MinimumSize = new Size(Ui.S(272), 0);
+            nav.MaximumSize = new Size(Ui.S(272), 0);
             foreach (string t in titles) nav.Items.Add(new StepNav.Item { Title = t });
             nav.Picked += i => Go(i);
             Controls.Add(content);
@@ -182,36 +202,57 @@ namespace Qashqai {
         }
 
         void LayoutBar() {
-            int h = bar.ClientSize.Height, pad = Ui.S(28);
+            int h = bar.ClientSize.Height, pad = Ui.S(24);
             Size n = next.GetPreferredSize(Size.Empty), b = back.GetPreferredSize(Size.Empty), l = logToggle.GetPreferredSize(Size.Empty);
-            n.Width = Math.Max(n.Width, Ui.S(130));
+            n.Width = Math.Max(Math.Max(n.Width, next.WidthFor("Пропустить")), Ui.S(136));
+            b.Width = Math.Max(b.Width, Ui.S(112));
             next.SetBounds(bar.Width - pad - n.Width, (h - n.Height) / 2, n.Width, n.Height);
             int x = next.Visible ? next.Left - Ui.S(10) : bar.Width - pad;
             if (back.Visible) { back.SetBounds(x - b.Width, (h - b.Height) / 2, b.Width, b.Height); x = back.Left - Ui.S(10); }
             logToggle.SetBounds(x - l.Width, (h - l.Height) / 2, l.Width, l.Height);
             spinner.Location = new Point(pad, (h - spinner.Height) / 2);
-            int ox = spinner.Visible ? pad + Ui.S(34) : pad;
-            outcome.Flags = TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
-            outcome.SetBounds(ox, Ui.S(8), Math.Max(50, logToggle.Left - ox - Ui.S(16)), h - Ui.S(16));
+            int ox = spinner.Visible ? pad + spinner.Width + Ui.S(12) : pad;
+            outcome.Flags = Ui.Wrap | TextFormatFlags.EndEllipsis;
+            int ow = Math.Max(Ui.S(60), logToggle.Left - ox - Ui.S(20));
+            int line = Ui.LineHeight(outcome.Font), room = Math.Max(line, (h - Ui.S(12)) / line * line);
+            int oh = Math.Min(room, Math.Max(line, Ui.WrapHeight(outcome.Text, outcome.Font, ow)));
+            outcome.SetBounds(ox, (h - oh) / 2, ow, oh);
         }
         void FitPage() {
             var page = pages[step];
             for (int pass = 0; pass < 2; pass++) {
                 int w = scroller.ClientSize.Width;
-                int extra = Math.Max(0, w - Ui.S(960));
-                page.Padding = new Padding(Ui.S(40), Ui.S(6), Ui.S(40) + extra, Ui.S(32));
+                int extra = Math.Max(0, w - Ui.S(1000));
+                page.Padding = new Padding(Ui.S(40), Ui.S(4), Ui.S(40) + extra, Ui.S(36));
                 int h = page.GetPreferredSize(new Size(w, 0)).Height;
                 scroller.AutoScrollMinSize = new Size(0, h);
                 page.SetBounds(scroller.AutoScrollPosition.X, scroller.AutoScrollPosition.Y, w, h);
             }
             int hw = header.Width;
-            header.Padding = new Padding(Ui.S(40), Ui.S(30), Ui.S(40) + Math.Max(0, hw - Ui.S(960)), Ui.S(14));
+            header.Padding = new Padding(Ui.S(40), Ui.S(32), Ui.S(40) + Math.Max(0, hw - Ui.S(1000)), Ui.S(18));
             header.Height = header.GetPreferredSize(new Size(hw, 0)).Height;
             Ui.Reflow(header);
             Ui.Reflow(page);
         }
+        string Blocker(int index) {
+            Mode mode = Settings.Mode;
+            if (index == 0) return null;
+            if (index == 6) return UnitReady ? null : "Сначала подключите магнитолу по ADB (шаг 6).";
+            if (index == 5 || index == 7) return mode != Mode.None || UnitReady ? null : "Сначала выберите способ подключения.";
+            return mode != Mode.None ? null : "Сначала выберите способ подключения.";
+        }
+        int Following(int index) {
+            if (Settings.Mode == Mode.Adb && index < 5) return 5;
+            return index + 1;
+        }
+        int Previous(int index) {
+            if (Settings.Mode == Mode.Adb && index == 5) return 0;
+            return index - 1;
+        }
         void Go(int index) {
             if (index < 0 || index >= pages.Length) return;
+            string blocker = Blocker(index);
+            if (blocker != null && index != step) { Say(State.Warn, blocker); return; }
             userNavigated = true;
             pages[step].Visible = false;
             step = index;
@@ -223,11 +264,12 @@ namespace Qashqai {
             pages[step].Visible = true;
             back.Visible = step > 0;
             next.Visible = step < pages.Length - 1;
+            if (step == 6) ScanUnit(false);
             UpdateAll();
             FitPage();
             LayoutBar();
             nav.Invalidate();
-            if (step == 3 && !autoStarted && !busy && server == null && dns == null && Settings.Mode != Mode.None && Hotspot.IsAdmin() && IsHandleCreated) {
+            if (step == 3 && !autoStarted && !busy && server == null && dns == null && (Settings.Mode == Mode.Router || Settings.Mode == Mode.Hotspot) && Hotspot.IsAdmin() && IsHandleCreated) {
                 autoStarted = true;
                 BeginInvoke((Action)(async () => { try { await StartStore(); } catch (Exception e) { Say(State.Bad, e.GetBaseException().Message); } }));
             }
@@ -261,16 +303,16 @@ namespace Qashqai {
         Stack BuildMode() {
             var page = NewPage();
             chRouter = new Choice(Ui.IcRouter, "Через роутер",
-                "Компьютер (кабель или Wi-Fi) и магнитола подключены к одному роутеру. DNS магнитолы или роутера указываете на компьютер.");
+                "Компьютер (кабелем или по Wi-Fi) и магнитола подключены к одному роутеру. В первый раз DNS на роутере указывается на компьютер.");
             chHotspot = new Choice(Ui.IcHotspot, "Ноутбук раздаёт Wi-Fi",
-                "Роутера нет. Ноутбук включает «Мобильный хот-спот», магнитола подключается к нему. DNS на магнитоле не меняете.");
+                "Роутера нет. Ноутбук включает «Мобильный хот-спот», магнитола подключается к нему. Настраивать DNS не нужно.");
             chRouter.Click += (s, e) => PickMode(Mode.Router);
             chHotspot.Click += (s, e) => PickMode(Mode.Hotspot);
             page.Controls.Add(chRouter);
             page.Controls.Add(chHotspot);
             var skip = Section("ADB уже включён", "«ADB по воздуху» стоит на магнитоле, отладка включена: магазин и сертификаты не нужны.");
-            skip.Tint(Ui.AccentSoft, Color.FromArgb(214, 211, 250));
-            skip.Controls.Add(Row(Btn("Перейти к подключению ADB", Ui.IcNext, Look.Primary, () => Go(5))));
+            skip.Tint(Ui.InfoSoft, Ui.InfoEdge);
+            skip.Controls.Add(Row(Btn("Перейти к подключению ADB", Ui.IcNext, Look.Primary, () => PickMode(Mode.Adb))));
             page.Controls.Add(skip);
             return page;
         }
@@ -278,7 +320,7 @@ namespace Qashqai {
             Settings.Mode = mode; Settings.Save();
             Journal.Write("Способ подключения: " + mode);
             UpdateAll();
-            Go(1);
+            Go(mode == Mode.Adb ? 5 : 1);
         }
 
         Stack BuildNetwork() {
@@ -286,7 +328,7 @@ namespace Qashqai {
             routerBox = new Stack(14);
             var pc = Section("Компьютер", null);
             lanRow = new StatusRow("Сеть компьютера");
-            pcIp = new Field("IP КОМПЬЮТЕРА = DNS ДЛЯ МАГНИТОЛЫ");
+            pcIp = new Field("IP КОМПЬЮТЕРА");
             pc.Controls.Add(lanRow); pc.Controls.Add(pcIp);
             routerBox.Controls.Add(pc);
             var unitCard = Section("Магнитола", null);
@@ -345,7 +387,7 @@ namespace Qashqai {
             hu.Controls.Add(certRow);
             hu.Controls.Add(Row(certDone));
             page.Controls.Add(hu);
-            var trouble = Section("Магнитола не предложила сертификат", null).Tint(Ui.WarnSoft, Color.FromArgb(250, 222, 170));
+            var trouble = Section("Магнитола не предложила сертификат", null).Tint(Ui.WarnSoft, Ui.WarnEdge);
             trouble.Controls.Add(Steps(
                 "Отформатируйте флешку в FAT32: NTFS и exFAT магнитола не читает.",
                 "Проверьте, что Autoboot_VerityCert и папка cert лежат в корне флешки, а не в подпапке.",
@@ -376,7 +418,7 @@ namespace Qashqai {
             store.Controls.Add(Row(startStore, stopStore));
             page.Controls.Add(store);
 
-            proxyCard = new Card().Tint(Ui.WarnSoft, Color.FromArgb(250, 222, 170));
+            proxyCard = new Card().Tint(Ui.WarnSoft, Ui.WarnEdge);
             proxyRow = new StatusRow("DNS-прокси Windows выключен");
             restoreProxy = Btn("Вернуть", Ui.IcRefresh, Look.Secondary, () => RunOp("Возвращаю DNS-прокси Windows", say => Hotspot.EnableDnsProxy()));
             proxyRow.WithAction(restoreProxy);
@@ -429,9 +471,9 @@ namespace Qashqai {
             feedText = new Txt("", Ui.Mono(9), Ui.Muted);
             watch.Controls.Add(feedText);
             page.Controls.Add(watch);
-            var trouble = Section("Список пустой или не грузится", null).Tint(Ui.WarnSoft, Color.FromArgb(250, 222, 170));
+            var trouble = Section("Список пустой или не грузится", null).Tint(Ui.WarnSoft, Ui.WarnEdge);
             trouble.Controls.Add(Steps(
-                "Нет обращений к магазину: проверьте DNS магнитолы (шаг 4) и сеть (шаг 2).",
+                "Нет обращений к магазину: проверьте сеть (шаг 2) и DNS 1 на роутере (шаг 4).",
                 "Обращения есть, список пустой: установите сертификаты (шаг 3).",
                 "Список всё равно пустой: смахните магазин из недавних и откройте заново."));
             page.Controls.Add(trouble);
@@ -441,7 +483,7 @@ namespace Qashqai {
         Stack BuildAdb() {
             var page = NewPage();
             toolsCard = Section("Нужен ADB (Android Platform-Tools)", "Встроенный adb.exe не запустился: обычно его блокирует антивирус. Разрешите adb.exe в антивирусе или нажмите «Скачать у Google», затем «Указать скачанный ZIP…».");
-            toolsCard.Tint(Ui.WarnSoft, Color.FromArgb(250, 222, 170));
+            toolsCard.Tint(Ui.WarnSoft, Ui.WarnEdge);
             toolsRow = new StatusRow("ADB не найден");
             toolsCard.Controls.Add(toolsRow);
             toolsCard.Controls.Add(Row(Btn("Скачать у Google", Ui.IcDownload, Look.Secondary, () => Open(Adb.Download)),
@@ -461,7 +503,7 @@ namespace Qashqai {
             unitText = new Txt("", Ui.F(9.5f), Ui.Muted);
             deviceCard.Controls.Add(unitText);
             page.Controls.Add(deviceCard);
-            var tips = Section("Если не находится", null).Tint(Ui.WarnSoft, Color.FromArgb(250, 222, 170));
+            var tips = Section("Если не находится", null).Tint(Ui.WarnSoft, Ui.WarnEdge);
             tips.Controls.Add(Steps(
                 "Проверьте, что магнитола и компьютер в одной сети (шаг 2).",
                 "Включите отладку в «ADB по воздуху». После первого подключения ADB постоянный, после перезагрузки включать заново не нужно.",
@@ -504,6 +546,23 @@ namespace Qashqai {
             apkBtn = Btn("Выбрать APK…", Ui.IcApp, Look.Primary, () => PickApks());
             apk.Controls.Add(apkRow); apk.Controls.Add(Row(apkBtn));
             page.Controls.Add(apk);
+
+            var apps = Section("5. Китайские приложения", "Отмеченные приложения отключаются, но остаются в прошивке. Перезагрузка не нужна.");
+            appsRow = new StatusRow("Китайские приложения");
+            appsList = new Stack(8);
+            appsOff = Btn("Отключить выбранные", Ui.IcDelete, Look.Primary, () => RemoveStock());
+            appsBack = Btn("Вернуть все", Ui.IcRefresh, Look.Secondary, () => DeviceOp("Возвращаю штатные приложения", (exe, serial, say) => Cleanup.RestoreAll(exe, serial, say), null));
+            appsScan = Btn("Обновить список", Ui.IcSearch, Look.Ghost, () => { ScanUnit(true); });
+            apps.Controls.Add(appsRow); apps.Controls.Add(appsList); apps.Controls.Add(Row(appsOff, appsBack, appsScan));
+            page.Controls.Add(apps);
+
+            var lang = Section("6. Язык и время", "Часовой пояс и время берутся с этого компьютера.");
+            localeRow = new StatusRow("Язык и время");
+            ruBtn = Btn("Включить русский язык", Ui.IcFlag, Look.Primary, () => DeviceOp("Включаю русский язык", (exe, serial, say) => Cleanup.SetRussian(exe, serial, say),
+                "Системный язык станет русским, магнитола перезагрузится (1–3 минуты). Продолжить?"));
+            timeBtn = Btn("Поставить время", Ui.IcSync, Look.Secondary, () => DeviceOp("Ставлю время", (exe, serial, say) => Cleanup.SetTime(exe, serial, say), null));
+            lang.Controls.Add(localeRow); lang.Controls.Add(Row(ruBtn, timeBtn));
+            page.Controls.Add(lang);
             return page;
         }
 
@@ -522,11 +581,64 @@ namespace Qashqai {
             var notes = Section("Запомнить", null);
             notes.Controls.Add(Steps(
                 "Магазин работает, пока открыто окно мастера.",
-                "Через роутер: после работы верните DNS магнитолы (или роутера) на автоматический. Иначе без запущенного мастера у магнитолы не будет интернета.",
+                "Через роутер: после работы верните DNS роутера на автоматический. Иначе без запущенного мастера у магнитолы не будет интернета.",
                 "ADB на магнитоле постоянный: после перезагрузки включать заново не нужно.",
                 "Оригиналы сохраняются (.orig, .bak). Штатные приложения отключаются, а не удаляются."));
             page.Controls.Add(notes);
+            var thanks = Section("Поддержать автора", "Донат на любую сумму — на кошелёк ниже.");
+            var wallet = new Field("USDT TRC20 (TRON)");
+            wallet.Value = DonateDialog.Wallet;
+            thanks.Controls.Add(wallet);
+            thanks.Controls.Add(new Txt("Только сеть TRON (TRC20). Монеты из другой сети потеряются.", Ui.F(9.5f), Ui.Muted));
+            page.Controls.Add(thanks);
             return page;
+        }
+
+        async void ScanUnit(bool force) {
+            var t = Selected;
+            string adb = snap.Adb;
+            if (t == null || !t.Ready || adb == null || scanning || closed) return;
+            if (!force && scannedSerial == t.Serial) return;
+            string serial = t.Serial;
+            scanning = true;
+            appsRow.Set(State.Busy, "Проверяю приложения на магнитоле…", null);
+            localeRow.Set(State.Busy, "Читаю язык и время…", null);
+            try {
+                List<StockApp> found = null;
+                UnitLocale loc = null;
+                await Task.Run(() => { found = Cleanup.Scan(adb, serial); loc = Cleanup.Locale(adb, serial); });
+                if (closed) return;
+                stock = found; locale = loc; scannedSerial = serial;
+                FillStock();
+            } catch (Exception e) {
+                appsRow.Set(State.Bad, "Список не получен", e.GetBaseException().Message);
+            } finally {
+                scanning = false;
+                if (!closed) UpdateAll();
+            }
+        }
+        void FillStock() {
+            appsList.SuspendLayout();
+            foreach (Control c in appsList.Controls.Cast<Control>().ToArray()) c.Dispose();
+            appsList.Controls.Clear();
+            if (stock != null) {
+                foreach (var app in stock.Where(a => a.Installed)) {
+                    var tick = new Tick(app.Title, app.Note) { Checked = !app.Caution, Caution = app.Caution, Tag = app };
+                    tick.Changed += () => UpdateAll();
+                    appsList.Controls.Add(tick);
+                }
+            }
+            appsList.ResumeLayout();
+            if (pages[step].Visible) FitPage();
+        }
+        List<StockApp> CheckedStock() {
+            return appsList.Controls.OfType<Tick>().Where(t => t.Checked).Select(t => (StockApp)t.Tag).ToList();
+        }
+        async Task RemoveStock() {
+            var chosen = CheckedStock();
+            if (chosen.Count == 0) { Say(State.Warn, "Отметьте приложения, которые нужно отключить."); return; }
+            await DeviceOp("Отключаю китайские приложения", (exe, serial, say) => Cleanup.Remove(exe, serial, chosen, say),
+                "Отключить: " + String.Join(", ", chosen.Select(a => a.Title).ToArray()) + "?\n\nВернуть можно кнопкой «Вернуть все».");
         }
 
         async Task RefreshAsync() {
@@ -764,14 +876,35 @@ namespace Qashqai {
             xmlBtn.Visible = !(info && unit.XmlFixed);
 
             foreach (var c in actions) {
-                bool deviceAction = c == xmlBtn || c == naviBtn || c == amapBtn || c == amapBack || c == apkBtn;
+                bool deviceAction = c == xmlBtn || c == naviBtn || c == amapBtn || c == amapBack || c == apkBtn || c == appsOff || c == appsBack || c == appsScan || c == ruBtn || c == timeBtn;
                 c.Enabled = !busy && (!deviceAction || ready);
             }
             foreach (var b in new[] { findUnit, byIp, pairBtn }) b.Enabled = !busy && snap.Adb != null;
+            bool scanned = info && stock != null && scannedSerial == sel.Serial;
+            foreach (var tick in appsList.Controls.OfType<Tick>()) tick.Enabled = ready && !busy;
+            if (!ready) { appsRow.Set(State.Wait, "Нет подключения", null); localeRow.Set(State.Wait, "Нет подключения", null); }
+            else if (scanning) { }
+            else if (!scanned) { appsRow.Set(State.Wait, "Список ещё не получен", "Нажмите «Обновить список»."); localeRow.Set(State.Wait, "Нет данных", null); }
+            else {
+                int on = stock.Count(a => a.Installed), off = stock.Count(a => a.Removed), picked = CheckedStock().Count;
+                if (on == 0) appsRow.Set(State.Ok, off > 0 ? "Китайские приложения отключены: " + off : "Китайских приложений нет", off > 0 ? "Вернуть: «Вернуть все»." : null);
+                else appsRow.Set(State.Info, "На магнитоле: " + on + (off > 0 ? " · отключено: " + off : ""), picked > 0 ? "Отмечено: " + picked + ". Жёлтым — то, что лучше оставить." : "Отметьте, что отключить.");
+                if (locale != null) {
+                    bool ru = locale.Russian;
+                    string zone = Cleanup.IanaZone();
+                    bool timeOk = locale.AutoTime && String.Equals(locale.TimeZone, zone, StringComparison.OrdinalIgnoreCase);
+                    localeRow.Set(ru && timeOk ? State.Ok : State.Info, (ru ? "Русский язык" : "Язык: " + (locale.Locale == "" ? "?" : locale.Locale)) + " · " + (locale.Time == "" ? "время ?" : locale.Time),
+                        "Часовой пояс: " + (locale.TimeZone == "" ? "?" : locale.TimeZone) + (timeOk ? ", автосинхронизация включена." : ". На компьютере: " + zone + "."));
+                }
+            }
+            appsOff.Enabled = appsOff.Enabled && scanned && CheckedStock().Count > 0;
+            appsBack.Enabled = appsBack.Enabled && scanned && stock.Any(a => a.Removed);
+            ruBtn.Visible = !(scanned && locale != null && locale.Russian);
 
             var marks = new State[8];
             var notes = new string[8];
-            marks[0] = mode != Mode.None ? State.Ok : State.None; notes[0] = router ? "через роутер" : hotspot ? "хот-спот ноутбука" : "не выбран";
+            bool direct = mode == Mode.Adb;
+            marks[0] = mode != Mode.None ? State.Ok : State.None; notes[0] = router ? "через роутер" : hotspot ? "хот-спот ноутбука" : direct ? "ADB уже включён" : "не выбран";
             if (hotspot) { marks[1] = hot != null && hot.On ? (hot.Clients > 0 ? State.Ok : State.Info) : State.Warn; notes[1] = hot == null ? "проверяю…" : hot.On ? "хот-спот вкл · устройств " + hot.Clients : "хот-спот выключен"; }
             else { marks[1] = pc != null ? State.Ok : State.Bad; notes[1] = pc != null ? "IP ПК " + pc : "нет сети"; }
             if (marks[1] == State.Info || mode == Mode.None) marks[1] = State.None;
@@ -781,7 +914,8 @@ namespace Qashqai {
             marks[5] = ready ? State.Ok : State.None; notes[5] = ready ? (sel.Model ?? "подключено") : "не подключено";
             marks[6] = info && unit.XmlFixed ? State.Ok : State.None; notes[6] = info ? (unit.XmlFixed ? "защита включена" : "нужен фикс xml_check") : "—";
             marks[7] = State.None; notes[7] = "";
-            for (int i = 0; i < 8; i++) { nav.Items[i].Mark = marks[i]; nav.Items[i].Note = notes[i]; }
+            if (direct) for (int i = 1; i <= 4; i++) { if (marks[i] != State.Ok) { marks[i] = State.None; notes[i] = "не нужно"; } }
+            for (int i = 0; i < 8; i++) { nav.Items[i].Mark = marks[i]; nav.Items[i].Note = notes[i]; nav.Items[i].Locked = Blocker(i) != null; }
             for (int i = 0; i < 7; i++) summary[i].Set(marks[i] == State.Ok ? State.Ok : marks[i] == State.Warn || marks[i] == State.Bad ? State.Warn : State.Wait, titles[i], notes[i]);
             nav.Footer = StoreRunning ? "Магазин работает" : "Магазин остановлен";
             nav.FooterNote = StoreRunning ? "не закрывайте мастер, пока ставите из магазина" : (ready ? "магнитола подключена по ADB" : "запускается на шаге 4");
@@ -789,9 +923,13 @@ namespace Qashqai {
             nav.Invalidate();
 
             bool done = marks[step] == State.Ok;
-            next.Text = step == 0 && mode == Mode.None ? "Пропустить" : done || step == 0 ? "Далее" : "Пропустить";
+            bool open = step < pages.Length - 1 && Blocker(Following(step)) == null;
+            bool optional = step == 2 || step == 3 || step == 4 || step == 6;
+            next.Enabled = open && !busy;
+            next.Text = !open || done || step == 0 || step == 1 || !optional ? "Далее" : "Пропустить";
             next.Glyph = Ui.IcNext;
-            next.Kind = done || step == 0 && mode != Mode.None ? Look.Primary : Look.Secondary;
+            next.Kind = open && (done || step == 0 || step == 1 || step == 5) ? Look.Primary : Look.Secondary;
+            back.Enabled = !busy;
             next.Invalidate();
             LayoutBar();
             if (pages[step] != null && pages[step].Visible) FitPage();
@@ -828,7 +966,7 @@ namespace Qashqai {
                 busy = false;
                 if (!closed) { spinner.Active = false; LayoutBar(); UpdateAll(); }
             }
-            if (!closed) { await RefreshAsync(); RequestUnitInfo(); }
+            if (!closed) { await RefreshAsync(); RequestUnitInfo(); if (step == 6) ScanUnit(true); }
         }
         async Task DeviceOp(string what, Func<string, string, Action<string>, string> work, string confirm) {
             var t = Selected;
@@ -901,6 +1039,8 @@ namespace Qashqai {
             }
         }
         async Task StopStore() {
+            if (busy) { Say(State.Warn, "Дождитесь окончания текущей операции."); return; }
+            if (server == null && dns == null && !Hotspot.ProxyDisabledByUs) { Say(State.Info, "Магазин не запущен."); return; }
             var oldServer = server; var oldDns = dns;
             server = null; dns = null;
             Mode mode = Settings.Mode;
@@ -1054,6 +1194,9 @@ namespace Qashqai {
                 var answer = MessageBox.Show(this, "Магазин работает. Закрыть мастер и остановить магазин?" +
                     (Hotspot.ProxyDisabledByUs ? "\n\nDNS-прокси Windows будет возвращён." : ""), "Qashqai", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (answer != DialogResult.Yes) { e.Cancel = true; return; }
+            }
+            if (e.CloseReason == CloseReason.UserClosing) {
+                try { using (var d = new DonateDialog()) d.ShowDialog(this); } catch (Exception) { }
             }
             closed = true; allowClose = true;
             timer.Stop();

@@ -44,7 +44,7 @@ namespace Qashqai {
         }
     }
 
-    internal enum Mode { None, Router, Hotspot }
+    internal enum Mode { None, Router, Hotspot, Adb }
 
     internal static class Settings {
         public static string Folder {
@@ -60,7 +60,7 @@ namespace Qashqai {
                     int eq = line.IndexOf('=');
                     if (eq < 0) continue;
                     string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
-                    if (k == "mode") Mode = v == "router" ? Mode.Router : v == "hotspot" ? Mode.Hotspot : Mode.None;
+                    if (k == "mode") Mode = v == "router" ? Mode.Router : v == "hotspot" ? Mode.Hotspot : v == "adb" ? Mode.Adb : Mode.None;
                     if (k == "certs") CertsDone = v == "1";
                 }
             } catch (Exception) { }
@@ -69,7 +69,7 @@ namespace Qashqai {
             try {
                 Directory.CreateDirectory(Folder);
                 File.WriteAllLines(File0, new[] {
-                    "mode=" + (Mode == Mode.Router ? "router" : Mode == Mode.Hotspot ? "hotspot" : ""),
+                    "mode=" + (Mode == Mode.Router ? "router" : Mode == Mode.Hotspot ? "hotspot" : Mode == Mode.Adb ? "adb" : ""),
                     "certs=" + (CertsDone ? "1" : "0")
                 });
             } catch (Exception) { }
@@ -149,6 +149,24 @@ namespace Qashqai {
         }
         protected TextBox Input(string text) {
             return new TextBox { Text = text, Font = Ui.F(12), BorderStyle = BorderStyle.FixedSingle };
+        }
+    }
+
+    internal sealed class DonateDialog : Dialog {
+        public const string Wallet = "TQDMEfmBzCA325yNCccGFVCx6QLSLUfU3B";
+        public DonateDialog() : base("Поддержать автора", 640) {
+            Icon = null; ShowIcon = false;
+            Body.Controls.Add(new Txt("Спасибо, что пользуетесь мастером", Ui.Semi(13), Ui.Ink));
+            Body.Controls.Add(new Txt("Если он помог, можно отправить донат на любую сумму.", Ui.F(10), Ui.Muted));
+            var wallet = new Field("USDT TRC20 (TRON)");
+            wallet.Value = Wallet;
+            Body.Controls.Add(wallet);
+            Body.Controls.Add(new Txt("Только сеть TRON (TRC20): монеты из другой сети потеряются.", Ui.F(9f), Ui.Faint));
+            var ok = new UiButton("ОК", null, Look.Primary) { DialogResult = DialogResult.OK };
+            var row = new Flow(8); row.Controls.Add(ok);
+            Body.Controls.Add(row);
+            AcceptButton = ok; CancelButton = ok;
+            Shown += (s, e) => ok.Focus();
         }
     }
 
