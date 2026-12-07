@@ -3,8 +3,9 @@ last_ip.txt
 qashqai-network.txt
 network.txt
 
-# сборка NaviBridge: инструмент и ключ подписи не публикуются
-navibridge/apktool.jar
-navibridge/release.jks
-navibridge/dist/
+# сборка NaviBridge: ключ подписи и промежутки не публикуются
+navibridge/app.key
+navibridge/app.crt
+navibridge/app.pk8
 navibridge/build/
+navibridge/dist/

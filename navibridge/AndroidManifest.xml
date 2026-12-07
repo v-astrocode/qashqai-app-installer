@@ -1,34 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.autonavi.amapauto"
-    android:versionCode="6500112"
-    android:versionName="1.0-yandex-bridge">
+    android:versionCode="300069134"
+    android:versionName="8.6.6-yandex-bridge">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28"/>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
 
     <application
         android:label="@string/app_name"
-        android:allowBackup="false">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <activity
-            android:name="com.dfl.navi.hmi.view.StartupActivity"
-            android:exported="true"
-            android:theme="@android:style/Theme.NoDisplay"
-            android:excludeFromRecents="true"
-            android:noHistory="true">
-        </activity>
-
-        <activity
-            android:name="com.dfl.navi.hmi.view.MainActivity"
-            android:exported="true"
-            android:theme="@android:style/Theme.NoDisplay"
-            android:excludeFromRecents="true"
-            android:noHistory="true">
+        <!-- Именно этот компонент запускает кнопка NAVI (проверено по logcat) -->
+        <activity android:name="com.dfl.navi.hmi.view.StartupActivity"
+            android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name="com.dfl.navi.hmi.view.MainActivity"
+            android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:launchMode="singleTask"/>
+        <!-- классическое имя Amap для совместимости -->
+        <activity android:name="com.autonavi.amap.AutoMapActivity"
+            android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:launchMode="singleTask"/>
     </application>
 </manifest>
-

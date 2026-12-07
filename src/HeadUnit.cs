@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -70,59 +71,82 @@ namespace Qashqai {
             return "Готово. Свободно на магнитоле: " + before + " -> " + after + " /data. Штатное приложение Amap отключено для пользователя.";
         }
 
-        // Кнопка NAV: ставит NaviBridge — крошечный пакет с именем com.autonavi.amapauto,
-        // который только запускает Яндекс.Навигатор. Штатный Amap при этом отключается,
-        // а если прошивка не даёт заменить подпись — переименовывается в /vendor (обратимо).
+        // Кнопка NAV: подменяет штатный Amap мостом NaviBridge (пакет com.autonavi.amapauto,
+        // activity StartupActivity/MainActivity/AutoMapActivity открывают Яндекс.Навигатор).
+        // Проверенный сценарий: содержимое vendor-APK перезаписывается через cat (сохраняются
+        // inode, права и SELinux-контекст), перезагрузка, затем pm enable + install-existing.
         public static string InstallNavi(string adb, string serial, Action<string> log) {
             string apk = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NaviBridge.apk");
             if (!File.Exists(apk)) throw new IOException("NaviBridge.apk не найден рядом с мастером.");
             string version = Version(adb, serial, "com.autonavi.amapauto");
             if (version.Contains("yandex-bridge"))
-                return "NaviBridge уже стоит: кнопка NAV открывает Яндекс.Навигатор.";
-            if (log != null) log("Отключаю штатные карты Amap для пользователя (заодно освобождаю их данные)…");
-            Sh(adb, serial, 30, "pm uninstall --user 0 com.autonavi.amapauto");
-            string result = TryInstall(adb, serial, apk);
-            if (result.Trim() == "Success") return Finish(adb, serial, log);
-            if (result.IndexOf("UPDATE_INCOMPATIBLE", StringComparison.OrdinalIgnoreCase) < 0)
-                throw new IOException("Установка не прошла: " + result.Trim());
-            if (log != null) log("Штатная подпись Amap мешает установке. Убираю предустановленный APK из /vendor (обратимо)…");
+                return Finish(adb, serial, log);
             EnsureRoot(adb, serial, log);
+            // где лежит штатный Amap (узнаём до отключения, пока пакет виден)
             string path = Sh(adb, serial, 10, "pm path com.autonavi.amapauto");
             var m = Regex.Match(path, @"package:(\S+)");
-            if (!m.Success) throw new IOException("Не нашёл предустановленный Amap (pm path): " + path.Trim());
-            string apkPath = m.Groups[1].Value;
-            if (log != null) log("    Предустановленный Amap: " + apkPath);
-            string mountPoint = apkPath.StartsWith("/vendor/") ? "/vendor" : "/";
-            Sh(adb, serial, 15, "mount -o remount,rw " + mountPoint);
-            Sh(adb, serial, 15, "mv " + apkPath + " " + apkPath + ".orig");
-            string check = Sh(adb, serial, 10, "ls " + apkPath);
-            if (check.IndexOf("No such file", StringComparison.OrdinalIgnoreCase) < 0)
-                throw new IOException("Не удалось переименовать " + apkPath + ": " + check.Trim());
-            Sh(adb, serial, 15, "sync; mount -o remount,ro " + mountPoint + " 2>/dev/null");
+            string vendorApk = m.Success ? m.Groups[1].Value : "/vendor/app/Navi/Navi.apk";
+            if (Sh(adb, serial, 10, "ls " + vendorApk).Contains("No such file")) vendorApk = null;
+            if (vendorApk == null) {
+                // предустановленного файла нет — ставим мост как обычное приложение
+                if (log != null) log("Штатный Amap уже убран из прошивки — ставлю мост как обычное приложение…");
+                Sh(adb, serial, 30, "pm uninstall --user 0 com.autonavi.amapauto");
+                string plain = TryInstall(adb, serial, apk);
+                if (plain.Trim() != "Success") throw new IOException("Установка не прошла: " + plain.Trim());
+                return Finish(adb, serial, log);
+            }
+            if (log != null) log("Освобождаю карты Amap (~11 ГБ) и отключаю штатный пакет…");
+            Sh(adb, serial, 60, "pm clear com.autonavi.amapauto");
+            Sh(adb, serial, 30, "pm uninstall --user 0 com.autonavi.amapauto");
+            if (log != null) log("Подменяю " + vendorApk + " мостом (оригинал сохранится как .bak)…");
+            string dir = vendorApk.Substring(0, vendorApk.LastIndexOf('/'));
+            string file = vendorApk.Substring(vendorApk.LastIndexOf('/') + 1);
+            string mountPoint = vendorApk.StartsWith("/vendor") ? "/vendor" : "/";
+            Push(adb, serial, apk, "/data/local/tmp/NaviBridge.apk");
+            Sh(adb, serial, 15, "mount -o remount,rw " + mountPoint + " 2>/dev/null || mount -o remount,rw " + mountPoint + " " + mountPoint);
+            string copy = Sh(adb, serial, 60, "cd " + dir + " && { [ -f " + file + ".bak ] || cp -p " + file + " " + file + ".bak; }" +
+                " && cat /data/local/tmp/NaviBridge.apk > " + file + " && chmod 644 " + file + " && chown 0:0 " + file +
+                " && md5sum " + file + " /data/local/tmp/NaviBridge.apk");
+            int hashes = Regex.Matches(copy, @"(?m)([0-9a-f]{32})\s").Cast<Match>().Select(x => x.Groups[1].Value).Distinct().Count();
+            if (hashes != 1)
+                throw new IOException("Подмена файла не подтверждена (md5): " + copy.Trim());
+            if (log != null) log("    Файл заменён, контрольная сумма совпала.");
+            Sh(adb, serial, 15, "mount -o remount,ro " + mountPoint + " 2>/dev/null");
             // отладка должна пережить перезагрузку, иначе не сможем продолжить
             Sh(adb, serial, 10, "setprop persist.adb.tcp.port 5555");
             Sh(adb, serial, 10, "settings put global adb_enabled 1");
-            if (log != null) log("Перезагружаю магнитолу (примерно минуту)…");
+            if (log != null) log("Перезагружаю магнитолу (1-3 минуты)…");
             Sh(adb, serial, 8, "reboot");
             if (!WaitForDevice(adb, serial))
-                throw new InvalidOperationException("Магнитола не вернулась в сеть за 4 минуты. Дождитесь загрузки и нажмите кнопку ещё раз — установка продолжится.");
-            if (log != null) log("Магнитола загрузилась, ставлю NaviBridge…");
-            result = TryInstall(adb, serial, apk);
-            if (result.Trim() != "Success")
-                throw new IOException("Установка после перезагрузки не прошла: " + result.Trim());
+                throw new InvalidOperationException("Магнитола не вернулась по ADB за 10 минут. Дождитесь загрузки и нажмите кнопку ещё раз — продолжится.");
+            Thread.Sleep(8000); // PackageManager дозагружается
+            // Amap ранее отключали для user 0 — возвращаем (теперь это мост)
+            Sh(adb, serial, 30, "pm enable com.autonavi.amapauto 2>&1; cmd package install-existing com.autonavi.amapauto 2>&1");
+            string installed = Version(adb, serial, "com.autonavi.amapauto");
+            if (!installed.Contains("yandex-bridge")) {
+                if (log != null) log("Прошивка не приняла подмену vendor-пакета — ставлю мост как обычное приложение…");
+                string fallback = TryInstall(adb, serial, apk);
+                if (fallback.Trim() != "Success") throw new IOException("Установка не прошла: " + fallback.Trim());
+            }
             return Finish(adb, serial, log);
         }
-
+        static string Push(string adb, string serial, string local, string remote) {
+            try { return Adb.Run(adb, 120, null, "-s", serial, "push", local, remote); }
+            catch (IOException e) { throw new IOException("Не удалось передать " + Path.GetFileName(local) + ": " + e.Message); }
+        }
         static string TryInstall(string adb, string serial, string apk) {
             try { return Adb.Run(adb, 120, null, "-s", serial, "install", "-r", "-d", apk); }
             catch (IOException e) { return e.Message; }
         }
         static bool WaitForDevice(string adb, string serial) {
-            for (int i = 0; i < 48; i++) {
+            Thread.Sleep(30000); // устройство уходит в перезагрузку, ранние ответы может давать старый adbd
+            for (int i = 0; i < 110; i++) {
                 Thread.Sleep(5000);
                 if (serial.Contains(":")) {
                     try { Adb.Run(adb, 8, null, "connect", serial); } catch (Exception) { continue; }
                 }
+                if (!Sh(adb, serial, 8, "echo alive").Contains("alive")) continue;
+                Thread.Sleep(3000);
                 if (Sh(adb, serial, 8, "echo alive").Contains("alive")) return true;
             }
             return false;
