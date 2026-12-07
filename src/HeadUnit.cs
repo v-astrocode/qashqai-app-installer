@@ -1,16 +1,17 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace Qashqai {
-    // Операции на магнитоле через ADB. Нужен подключённый device из списка мастера;
-    // прошивка P200 (userdebug) даёт root-shell, поэтому команды выполняются от root.
+    internal sealed class UnitInfo {
+        public string Model = "", Android = "", Ip = "", Free = "", NaviVersion = "";
+        public bool Root, XmlFixed, Bridge, AmapPresent, Yandex;
+    }
+
     internal static class HeadUnit {
-        // shell-команда без исключений: adb shell возвращает код ошибки,
-        // а нам важен текст ответа (Success / Failure / ...).
         public static string Sh(string adb, string serial, int seconds, string command) {
             try { return Adb.Run(adb, seconds, null, "-s", serial, "shell", command); }
             catch (IOException e) { return e.Message; }
@@ -20,23 +21,122 @@ namespace Qashqai {
             var m = Regex.Match(output, @"versionName=([^\r\n]+)");
             return m.Success ? m.Groups[1].Value.Trim() : "";
         }
-        // Подключение по IP + постоянная отладка (как папка 04 комплекта).
-        public static string Connect(string adb, string ip) {
+
+        static IEnumerable<string> IpFiles() {
+            string root = AppDomain.CurrentDomain.BaseDirectory;
+            yield return Path.Combine(Settings.Folder, "last_ip.txt");
+            yield return Path.Combine(root, "last_ip.txt");
+            yield return Path.Combine(root, "..", "04_ADB_и_установка_любых_APK", "last_ip.txt");
+        }
+        public static string LastIp() {
+            foreach (string path in IpFiles()) {
+                try {
+                    if (!File.Exists(path)) continue;
+                    string value = File.ReadAllText(path).Trim();
+                    if (value != "") return value;
+                } catch (Exception) { }
+            }
+            return null;
+        }
+        public static void SaveIp(string ip) {
+            foreach (string path in IpFiles()) {
+                try {
+                    string dir = Path.GetDirectoryName(Path.GetFullPath(path));
+                    if (!Directory.Exists(dir)) continue;
+                    File.WriteAllText(path, ip);
+                } catch (Exception) { }
+            }
+        }
+
+        static bool Alive(string adb, string endpoint) {
+            return Sh(adb, endpoint, 8, "echo alive").Contains("alive");
+        }
+        static bool Reconnect(string adb, string endpoint, int seconds) {
+            for (int waited = 0; waited < seconds; waited += 2) {
+                if (endpoint.Contains(":")) { try { Adb.Run(adb, 8, null, "connect", endpoint); } catch (Exception) { } }
+                if (Alive(adb, endpoint)) return true;
+                Thread.Sleep(2000);
+            }
+            return false;
+        }
+
+        public static string Connect(string adb, string ip, Action<string> log) {
             string endpoint = ip.Trim();
             if (!endpoint.Contains(":")) endpoint += ":5555";
+            if (log != null) log("Подключаюсь к " + endpoint + "…");
             string output;
             try { output = Adb.Run(adb, 12, null, "connect", endpoint); }
-            catch (IOException e) { output = e.Message; }
-            if (!Regex.IsMatch(output, @"(?i)connected"))
-                throw new InvalidOperationException("Подключение не удалось (" + output.Trim() + "). Проверьте: магнитола и компьютер в одной сети, на магнитоле включено приложение «ADB по воздуху», IP верный.");
-            try { Adb.Run(adb, 10, null, "-s", endpoint, "root"); } catch (Exception) { }
-            Thread.Sleep(4000);
-            try { Adb.Run(adb, 12, null, "connect", endpoint); } catch (Exception) { }
+            catch (Exception e) { output = e.Message; }
+            if (!Regex.IsMatch(output, @"(?i)\bconnected to\b"))
+                throw new InvalidOperationException("Магнитола не ответила на " + endpoint + " (" + output.Trim() +
+                    "). Проверьте: магнитола в той же сети, в приложении «ADB по воздуху» отладка включена, IP верный.");
+            Thread.Sleep(800);
+            if (Sh(adb, endpoint, 8, "echo alive").IndexOf("unauthorized", StringComparison.OrdinalIgnoreCase) >= 0)
+                throw new InvalidOperationException("Магнитола просит разрешить отладку — подтвердите запрос на её экране и нажмите «Подключить» ещё раз.");
+            if (!Sh(adb, endpoint, 8, "id").Contains("uid=0")) {
+                if (log != null) log("Получаю root (adbd на магнитоле перезапустится)…");
+                try { Adb.Run(adb, 10, null, "-s", endpoint, "root"); } catch (Exception) { }
+                Thread.Sleep(2500);
+                Reconnect(adb, endpoint, 20);
+            }
             Sh(adb, endpoint, 10, "setprop persist.adb.tcp.port 5555");
             Sh(adb, endpoint, 10, "settings put global adb_enabled 1");
             string id = Sh(adb, endpoint, 8, "id");
-            return "Магнитола подключена: " + endpoint + " (" + (id.Contains("uid=0") ? "root" : "без root") + "). Отладка по Wi-Fi сделана постоянной.";
+            SaveIp(endpoint.Substring(0, endpoint.LastIndexOf(':')));
+            return "Магнитола подключена: " + endpoint + (id.Contains("uid=0") ? ", root есть" : ", без root") + ". Отладка по Wi-Fi сделана постоянной.";
         }
+
+        public static string Discover(string adb, IEnumerable<string> preferred, IEnumerable<string> ownAddresses, Action<string> log) {
+            var first = preferred.Where(p => !String.IsNullOrWhiteSpace(p)).Select(p => p.Split(':')[0]).Distinct().ToList();
+            if (first.Count > 0) {
+                if (log != null) log("Проверяю известные адреса: " + String.Join(", ", first.ToArray()));
+                var open = Network.OpenPort(first, 5555, 1200);
+                foreach (string ip in open) {
+                    try { return Connect(adb, ip, log); } catch (Exception e) { if (log != null) log(e.Message); }
+                }
+            }
+            var own = ownAddresses.Distinct().ToList();
+            foreach (string mine in own) {
+                if (log != null) log("Ищу магнитолу в сети " + Regex.Replace(mine, @"\.\d+$", ".0/24") + " (порт 5555)…");
+                var open = Network.OpenPort(Network.Neighbours(mine).Where(a => !own.Contains(a)), 5555, 700);
+                foreach (string ip in open) {
+                    if (log != null) log("Порт 5555 открыт на " + ip);
+                    try { return Connect(adb, ip, log); } catch (Exception e) { if (log != null) log(e.Message); }
+                }
+            }
+            throw new InvalidOperationException("Магнитола с открытым ADB (порт 5555) в сети не найдена. Проверьте, что она подключена к той же Wi-Fi-сети и в «ADB по воздуху» включена отладка. Или введите IP вручную.");
+        }
+
+        public static UnitInfo Info(string adb, string serial) {
+            var info = new UnitInfo();
+            string script = "getprop ro.product.model; getprop ro.build.version.release; id; " +
+                "ls /system/bin/xml_check.orig 2>/dev/null; echo @; dumpsys package com.autonavi.amapauto | grep -m1 versionName; echo @; " +
+                "pm list packages ru.yandex.yandexnavi; echo @; df -h /data | tail -1; echo @; ip -o -4 addr show wlan0 2>/dev/null";
+            string output = Sh(adb, serial, 20, script);
+            string[] parts = output.Split('@');
+            string[] head = parts[0].Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).ToArray();
+            if (head.Length > 0) info.Model = head[0];
+            if (head.Length > 1) info.Android = head[1];
+            info.Root = parts[0].Contains("uid=0");
+            info.XmlFixed = parts[0].Contains("xml_check.orig");
+            if (parts.Length > 1) {
+                var m = Regex.Match(parts[1], @"versionName=([^\r\n]+)");
+                info.NaviVersion = m.Success ? m.Groups[1].Value.Trim() : "";
+                info.Bridge = info.NaviVersion.Contains("yandex-bridge");
+                info.AmapPresent = m.Success && !info.Bridge;
+            }
+            if (parts.Length > 2) info.Yandex = parts[2].Contains("package:");
+            if (parts.Length > 3) {
+                var cols = Regex.Split(parts[3].Trim(), @"\s+");
+                if (cols.Length >= 4) info.Free = cols[3];
+            }
+            if (parts.Length > 4) {
+                var m = Regex.Match(parts[4], @"inet\s+([0-9.]+)");
+                if (m.Success) info.Ip = m.Groups[1].Value;
+            }
+            return info;
+        }
+
         static string EnsureRoot(string adb, string serial, Action<string> log) {
             string id = Sh(adb, serial, 8, "id");
             if (id.Contains("uid=0")) return id;
@@ -44,52 +144,44 @@ namespace Qashqai {
             string reply;
             try { reply = Adb.Run(adb, 10, null, "-s", serial, "root"); }
             catch (IOException e) { reply = e.Message; }
-            Thread.Sleep(4000);
-            if (serial.Contains(":")) { try { Adb.Run(adb, 12, null, "connect", serial); } catch (Exception) { } }
+            Thread.Sleep(2500);
+            Reconnect(adb, serial, 20);
             id = Sh(adb, serial, 8, "id");
             if (!id.Contains("uid=0"))
-                throw new InvalidOperationException("Root не получен (" + reply.Trim() + "; " + id.Trim() + "). Подключитесь кнопкой «Подключиться по IP» и повторите.");
+                throw new InvalidOperationException("Root не получен (" + reply.Trim() + "; " + id.Trim() + "). Переподключитесь на шаге «Подключение ADB» и повторите.");
             return id;
         }
         public static string FreeSpace(string adb, string serial) {
-            string df = Sh(adb, serial, 10, "df /data | tail -1").Trim();
+            string df = Sh(adb, serial, 10, "df -h /data | tail -1").Trim();
             var parts = Regex.Split(df, @"\s+");
-            if (parts.Length >= 4 && parts[3].EndsWith("G") || parts.Length >= 4 && parts[3].EndsWith("M")) return parts[3];
-            return parts.Length >= 4 ? parts[3] : df;
+            return parts.Length >= 4 ? parts[3] : "?";
         }
 
-        // Освобождает место, занятое китайскими картами Amap (~11 ГБ), не трогая прошивку.
         public static string DeleteAmapMaps(string adb, string serial, Action<string> log) {
             string before = FreeSpace(adb, serial);
-            if (log != null) log("Свободно на магнитоле было: " + before + " /data.");
-            if (log != null) log("Очищаю данные и карты Amap (обратимо через пункт R комплекта)…");
-            Sh(adb, serial, 30, "pm clear com.autonavi.amapauto");
+            if (log != null) log("Свободно на магнитоле: " + before);
+            if (log != null) log("Очищаю данные и карты Amap…");
+            Sh(adb, serial, 60, "pm clear com.autonavi.amapauto");
             string uninstall = Sh(adb, serial, 30, "pm uninstall --user 0 com.autonavi.amapauto");
-            if (log != null) log("    " + uninstall.Trim());
-            Sh(adb, serial, 60, "rm -rf /sdcard/amapauto* /sdcard/Android/data/com.autonavi.amapauto /sdcard/Android/obb/com.autonavi.amapauto");
+            if (log != null) log(uninstall.Trim());
+            Sh(adb, serial, 120, "rm -rf /sdcard/amapauto* /sdcard/Android/data/com.autonavi.amapauto /sdcard/Android/obb/com.autonavi.amapauto");
             string after = FreeSpace(adb, serial);
-            return "Готово. Свободно на магнитоле: " + before + " -> " + after + " /data. Штатное приложение Amap отключено для пользователя.";
+            return "Готово. Свободно было " + before + ", стало " + after + ". Amap отключён для пользователя.";
         }
 
-        // Кнопка NAV: подменяет штатный Amap мостом NaviBridge (пакет com.autonavi.amapauto,
-        // activity StartupActivity/MainActivity/AutoMapActivity открывают Яндекс.Навигатор).
-        // Проверенный сценарий: содержимое vendor-APK перезаписывается через cat (сохраняются
-        // inode, права и SELinux-контекст), перезагрузка, затем pm enable + install-existing.
         public static string InstallNavi(string adb, string serial, Action<string> log) {
             string apk = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NaviBridge.apk");
-            if (!File.Exists(apk)) throw new IOException("NaviBridge.apk не найден рядом с мастером.");
+            if (!File.Exists(apk)) throw new IOException("NaviBridge.apk не найден рядом с мастером. Положите его в одну папку с QashqaiAppInstaller.exe.");
             string version = Version(adb, serial, "com.autonavi.amapauto");
             if (version.Contains("yandex-bridge"))
                 return Finish(adb, serial, log);
             EnsureRoot(adb, serial, log);
-            // где лежит штатный Amap (узнаём до отключения, пока пакет виден)
             string path = Sh(adb, serial, 10, "pm path com.autonavi.amapauto");
             var m = Regex.Match(path, @"package:(\S+)");
             string vendorApk = m.Success ? m.Groups[1].Value : "/vendor/app/Navi/Navi.apk";
             if (Sh(adb, serial, 10, "ls " + vendorApk).Contains("No such file")) vendorApk = null;
             if (vendorApk == null) {
-                // предустановленного файла нет — ставим мост как обычное приложение
-                if (log != null) log("Штатный Amap уже убран из прошивки — ставлю мост как обычное приложение…");
+                if (log != null) log("Штатного Amap в прошивке нет — ставлю мост как обычное приложение…");
                 Sh(adb, serial, 30, "pm uninstall --user 0 com.autonavi.amapauto");
                 string plain = TryInstall(adb, serial, apk);
                 if (plain.Trim() != "Success") throw new IOException("Установка не прошла: " + plain.Trim());
@@ -98,7 +190,7 @@ namespace Qashqai {
             if (log != null) log("Освобождаю карты Amap (~11 ГБ) и отключаю штатный пакет…");
             Sh(adb, serial, 60, "pm clear com.autonavi.amapauto");
             Sh(adb, serial, 30, "pm uninstall --user 0 com.autonavi.amapauto");
-            if (log != null) log("Подменяю " + vendorApk + " мостом (оригинал сохранится как .bak)…");
+            if (log != null) log("Подменяю " + vendorApk + " (оригинал сохраняется как .bak)…");
             string dir = vendorApk.Substring(0, vendorApk.LastIndexOf('/'));
             string file = vendorApk.Substring(vendorApk.LastIndexOf('/') + 1);
             string mountPoint = vendorApk.StartsWith("/vendor") ? "/vendor" : "/";
@@ -106,48 +198,50 @@ namespace Qashqai {
             Sh(adb, serial, 15, "mount -o remount,rw " + mountPoint + " 2>/dev/null || mount -o remount,rw " + mountPoint + " " + mountPoint);
             string copy = Sh(adb, serial, 60, "cd " + dir + " && { [ -f " + file + ".bak ] || cp -p " + file + " " + file + ".bak; }" +
                 " && cat /data/local/tmp/NaviBridge.apk > " + file + " && chmod 644 " + file + " && chown 0:0 " + file +
-                " && md5sum " + file + " /data/local/tmp/NaviBridge.apk");
+                " && sync && md5sum " + file + " /data/local/tmp/NaviBridge.apk");
             int hashes = Regex.Matches(copy, @"(?m)([0-9a-f]{32})\s").Cast<Match>().Select(x => x.Groups[1].Value).Distinct().Count();
             if (hashes != 1)
                 throw new IOException("Подмена файла не подтверждена (md5): " + copy.Trim());
-            if (log != null) log("    Файл заменён, контрольная сумма совпала.");
+            if (log != null) log("Файл заменён, контрольная сумма совпала.");
             Sh(adb, serial, 15, "mount -o remount,ro " + mountPoint + " 2>/dev/null");
-            // отладка должна пережить перезагрузку, иначе не сможем продолжить
             Sh(adb, serial, 10, "setprop persist.adb.tcp.port 5555");
             Sh(adb, serial, 10, "settings put global adb_enabled 1");
-            if (log != null) log("Перезагружаю магнитолу (1-3 минуты)…");
+            if (log != null) log("Перезагружаю магнитолу (1–3 минуты)…");
             Sh(adb, serial, 8, "reboot");
-            if (!WaitForDevice(adb, serial))
-                throw new InvalidOperationException("Магнитола не вернулась по ADB за 10 минут. Дождитесь загрузки и нажмите кнопку ещё раз — продолжится.");
-            Thread.Sleep(8000); // PackageManager дозагружается
-            // Amap ранее отключали для user 0 — возвращаем (теперь это мост)
+            if (!WaitForDevice(adb, serial, log))
+                throw new InvalidOperationException("Магнитола не вернулась по ADB за 10 минут. Дождитесь загрузки и нажмите кнопку ещё раз — установка продолжится.");
+            Thread.Sleep(8000);
             Sh(adb, serial, 30, "pm enable com.autonavi.amapauto 2>&1; cmd package install-existing com.autonavi.amapauto 2>&1");
             string installed = Version(adb, serial, "com.autonavi.amapauto");
             if (!installed.Contains("yandex-bridge")) {
-                if (log != null) log("Прошивка не приняла подмену vendor-пакета — ставлю мост как обычное приложение…");
+                if (log != null) log("Прошивка не приняла подмену — ставлю мост как обычное приложение…");
                 string fallback = TryInstall(adb, serial, apk);
                 if (fallback.Trim() != "Success") throw new IOException("Установка не прошла: " + fallback.Trim());
             }
             return Finish(adb, serial, log);
         }
         static string Push(string adb, string serial, string local, string remote) {
-            try { return Adb.Run(adb, 120, null, "-s", serial, "push", local, remote); }
+            try { return Adb.Run(adb, 180, null, "-s", serial, "push", local, remote); }
             catch (IOException e) { throw new IOException("Не удалось передать " + Path.GetFileName(local) + ": " + e.Message); }
         }
         static string TryInstall(string adb, string serial, string apk) {
-            try { return Adb.Run(adb, 120, null, "-s", serial, "install", "-r", "-d", apk); }
+            try { return Adb.Run(adb, 180, null, "-s", serial, "install", "-r", "-d", apk); }
             catch (IOException e) { return e.Message; }
         }
-        static bool WaitForDevice(string adb, string serial) {
-            Thread.Sleep(30000); // устройство уходит в перезагрузку, ранние ответы может давать старый adbd
-            for (int i = 0; i < 110; i++) {
+        static bool WaitForDevice(string adb, string serial, Action<string> log) {
+            Thread.Sleep(30000);
+            var started = DateTime.Now;
+            int lastNote = 30;
+            while ((DateTime.Now - started).TotalMinutes < 10) {
                 Thread.Sleep(5000);
+                int waited = 30 + (int)(DateTime.Now - started).TotalSeconds;
+                if (log != null && waited - lastNote >= 30) { lastNote = waited; log("Жду загрузку магнитолы… " + waited + " с"); }
                 if (serial.Contains(":")) {
                     try { Adb.Run(adb, 8, null, "connect", serial); } catch (Exception) { continue; }
                 }
-                if (!Sh(adb, serial, 8, "echo alive").Contains("alive")) continue;
+                if (!Alive(adb, serial)) continue;
                 Thread.Sleep(3000);
-                if (Sh(adb, serial, 8, "echo alive").Contains("alive")) return true;
+                if (Alive(adb, serial)) return true;
             }
             return false;
         }
@@ -157,25 +251,25 @@ namespace Qashqai {
             bool ok = version.Contains("yandex-bridge") && start.IndexOf("Error", StringComparison.OrdinalIgnoreCase) < 0;
             string yandex = Sh(adb, serial, 10, "pm list packages ru.yandex.yandexnavi");
             string note = yandex.Contains("package:") ? "Яндекс.Навигатор установлен." :
-                "Яндекс.Навигатор ещё не установлен — кнопка NAV откроет RuStore, поставьте Навигатор из него.";
-            if (log != null) log("    " + start.Trim());
+                "Яндекс.Навигатора пока нет — кнопка NAV откроет RuStore, поставьте Навигатор оттуда.";
+            if (log != null) log(start.Trim());
             return ok ? "Готово: кнопка NAV открывает Яндекс.Навигатор (NaviBridge " + version + "). " + note :
-                "NaviBridge установлен, но проверка нажатия NAV не подтверждена (" + start.Trim() + "). " + note;
+                "NaviBridge установлен, но запуск не подтверждён (" + start.Trim() + "). " + note;
         }
-        // Фикс из папки 08: глушит заводской xml_check, который после перезагрузки стирал RuStore и настройки.
         public static string FixXmlCheck(string adb, string serial, Action<string> log) {
             EnsureRoot(adb, serial, log);
             string script =
                 "mount -o remount,rw / 2>/dev/null; " +
                 "if [ ! -f /system/bin/xml_check.orig ]; then mv /system/bin/xml_check /system/bin/xml_check.orig; fi; " +
-                "printf '#!/system/bin/sh\\n# disabled by owner: xml_check deleted packages.xml after installing apps with autoVerify domains\\nexit 0\\n' > /system/bin/xml_check; " +
+                "printf '#!/system/bin/sh\\nexit 0\\n' > /system/bin/xml_check; " +
                 "chmod 755 /system/bin/xml_check; chown root:root /system/bin/xml_check; " +
                 "restorecon /system/bin/xml_check /system/bin/xml_check.orig; sync; mount -o remount,ro / 2>/dev/null; " +
                 "ls -laZ /system/bin/xml_check /system/bin/xml_check.orig";
             string output = Sh(adb, serial, 40, script);
             if (output.IndexOf("xml_check.orig", StringComparison.Ordinal) < 0)
                 throw new IOException("Фикс не подтверждён: " + output.Trim());
-            return "Готово. Заводская проверка xml_check отключена (оригинал сохранён). Перезагрузите магнитолу один раз.";
+            if (log != null) log(output.Trim());
+            return "Готово. Заводская проверка xml_check отключена, оригинал сохранён. Перезагрузите магнитолу один раз.";
         }
     }
 }

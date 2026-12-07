@@ -32,7 +32,9 @@ namespace Qashqai {
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Android", "android-sdk") })
                 if (!String.IsNullOrWhiteSpace(sdk)) dirs.Add(Path.Combine(sdk, "platform-tools"));
-            dirs.Add(Path.GetFullPath(Path.Combine(root, "..", "04_ADB_и_установка_любых_APK", "platform-tools")));
+            foreach (string kit in new[] { "04_ADB_и_установка_любых_APK", "07_В_машине_без_роутера" }) {
+                try { dirs.Add(Path.GetFullPath(Path.Combine(root, "..", kit, "platform-tools"))); } catch (Exception) { }
+            }
             dirs.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
                 .Select(p => p.Trim().Trim('"')).Where(p => Path.IsPathRooted(p) && p.EndsWith("platform-tools", StringComparison.OrdinalIgnoreCase)));
             foreach (string dir in dirs) {
@@ -60,7 +62,6 @@ namespace Qashqai {
                         using (var output = File.Create(Path.Combine(stage, name))) input.CopyTo(output);
                     }
                 }
-                // Publish the set only after every required file was extracted.
                 try { Directory.Move(stage, dest); }
                 catch (IOException) {
                     if (!new[] {"adb.exe","AdbWinApi.dll","AdbWinUsbApi.dll","source.properties","NOTICE.txt"}
@@ -70,7 +71,6 @@ namespace Qashqai {
             } finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
         }
 
-        // Windows command-line quoting; apk paths may contain spaces, Unicode and parentheses.
         internal static string Quote(string arg) {
             var b = new StringBuilder("\"");
             int slashes = 0;
@@ -132,8 +132,7 @@ namespace Qashqai {
         public static string Install(string exe, Target target, string path) {
             if (!target.Ready || !File.Exists(path) || !String.Equals(Path.GetExtension(path), ".apk", StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Выберите доступное устройство и файл .apk.");
-            // A transport ID pins the selected live connection even if another device is later attached.
-            string result = Run(exe, 180, null, "-t", target.Transport, "install", path);
+            string result = Run(exe, 900, null, "-t", target.Transport, "install", "-r", path);
             if (!result.Split('\n').Any(s => s.Trim() == "Success")) throw new IOException("Ответ Android: " + result);
             return "Android подтвердил установку файла " + Path.GetFileName(path) + ".";
         }

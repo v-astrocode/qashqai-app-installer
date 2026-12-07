@@ -13,7 +13,8 @@ set "gac=%SystemRoot%\Microsoft.NET\assembly\GAC_MSIL"
 for %%C in (System.Runtime System.Runtime.WindowsRuntime System.Runtime.InteropServices.WindowsRuntime System.Collections) do (
   for /d %%D in ("%gac%\%%C\v4.0_*") do set "%%C=%%~fD\%%C.dll"
 )
-set "target=/target:winexe /out:QashqaiAppInstaller.exe"
+set "res=/resource:assets\app.ico,Qashqai.app.ico /resource:assets\logo.png,Qashqai.logo.png"
+set "target=/target:winexe /out:QashqaiAppInstaller.exe /win32icon:assets\app.ico /win32manifest:assets\app.manifest"
 set "tests="
 if /i "%~1"=="test" (
   set "target=/target:exe /main:Qashqai.Checks"
@@ -21,7 +22,7 @@ if /i "%~1"=="test" (
   set "checkexe=%TEMP%\QashqaiChecks-%RANDOM%-%RANDOM%.exe"
 )
 if defined tests set target=%target% /out:"%checkexe%"
-"%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe" /nologo %target% /platform:anycpu /optimize+ /warnaserror+ /codepage:65001 /r:"%metadata%" /r:"%System.Runtime%" /r:"%System.Runtime.WindowsRuntime%" /r:"%System.Runtime.InteropServices.WindowsRuntime%" /r:"%System.Collections%" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll src\*.cs %tests%
+"%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe" /nologo %target% %res% /platform:anycpu /optimize+ /warnaserror+ /codepage:65001 /r:"%metadata%" /r:"%System.Runtime%" /r:"%System.Runtime.WindowsRuntime%" /r:"%System.Runtime.InteropServices.WindowsRuntime%" /r:"%System.Collections%" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Security.dll src\*.cs %tests%
 set "result=%errorlevel%"
 if not defined tests goto finish
 if not "%result%"=="0" goto finish

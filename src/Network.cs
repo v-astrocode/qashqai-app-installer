@@ -22,8 +22,6 @@ namespace Qashqai {
         static string IPs(NetworkInterface nic) {
             return String.Join(", ", nic.GetIPProperties().UnicastAddresses.Select(a => a.Address).Where(Usable).Distinct());
         }
-        // MIB_IPFORWARDROW is fourteen DWORDs. Windows chooses the route, including VPNs
-        // and overlapping prefixes, using the same routing table used by applications.
         [DllImport("iphlpapi.dll")] static extern uint GetBestRoute(uint destination, uint source, [Out] uint[] row);
         internal static string RouteTo(IPAddress peer) {
             if (!Usable(peer)) return "";
@@ -31,7 +29,6 @@ namespace Qashqai {
             uint result = GetBestRoute(BitConverter.ToUInt32(peer.GetAddressBytes(),0), 0, row);
             if (result != 0) return "Windows не нашла маршрут к " + peer;
             using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)) {
-                // Connect a datagram socket only to obtain the OS-selected local address. No data is sent.
                 socket.Connect(new IPEndPoint(peer, 9));
                 var local = ((IPEndPoint)socket.LocalEndPoint).Address;
                 var gateway = new IPAddress(BitConverter.GetBytes(row[3]));
@@ -40,7 +37,6 @@ namespace Qashqai {
             }
         }
         static bool WirelessDirect(NetworkInterface nic) {
-            // PnP component identifier is independent of the adapter's display language and user-assigned name.
             const string cls = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}";
             using (var root = Registry.LocalMachine.OpenSubKey(cls)) {
                 if (root == null) return false;
@@ -82,8 +78,8 @@ namespace Qashqai {
                 }
                 if (wlan.Status == ServiceControllerStatus.StartPending) wlan.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(10));
             }
-            var profile = NetworkInformation.GetInternetConnectionProfile();
-            if (profile == null) throw new InvalidOperationException("Windows не выбрала исходящее подключение. Подключите ПК к сети или используйте USB.");
+            var profile = TetheringProfile();
+            if (profile == null) throw new InvalidOperationException("Windows не включает хот-спот без подключения к сети. Подключите ноутбук к интернету (кабель, Wi-Fi или точка доступа телефона) и повторите.");
             var cap = NetworkOperatorTetheringManager.GetTetheringCapabilityFromConnectionProfile(profile);
             if (cap != TetheringCapability.Enabled) throw new InvalidOperationException(Explain(cap.ToString()) + " (" + cap + ").");
             var manager = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
@@ -97,8 +93,19 @@ namespace Qashqai {
             return manager.TetheringOperationalState == TetheringOperationalState.On ?
                 "Windows включила хот-спот." : "Windows приняла запрос. Ожидается подтверждение состояния.";
         }
-        public static string StopHotspot() {
+        static ConnectionProfile TetheringProfile() {
             var profile = NetworkInformation.GetInternetConnectionProfile();
+            if (profile != null) return profile;
+            try {
+                foreach (var p in NetworkInformation.GetConnectionProfiles()) {
+                    if (p.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.None) continue;
+                    try { if (NetworkOperatorTetheringManager.GetTetheringCapabilityFromConnectionProfile(p) == TetheringCapability.Enabled) return p; } catch (Exception) { }
+                }
+            } catch (Exception) { }
+            return null;
+        }
+        public static string StopHotspot() {
+            var profile = TetheringProfile();
             if (profile == null) return "Windows не выбрала исходящее подключение.";
             var manager = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
             if (manager.TetheringOperationalState == TetheringOperationalState.Off) return "Хот-спот уже выключен.";
@@ -110,7 +117,6 @@ namespace Qashqai {
             }
             return "Хот-спот выключен.";
         }
-        // IPv4 виртуального адаптера раздачи, когда хот-спот включён.
         public static string HotspotIPv4() {
             try {
                 var addresses = NetworkInterface.GetAllNetworkInterfaces()
@@ -121,6 +127,97 @@ namespace Qashqai {
                 return addresses.FirstOrDefault(a => a.StartsWith("192.168.137.")) ??
                     addresses.FirstOrDefault(a => a.StartsWith("192.168.43.")) ?? addresses[0];
             } catch (Exception) { return null; }
+        }
+
+        public sealed class HotspotState {
+            public bool On, Capable;
+            public string Ssid = "", Passphrase = "", Address, Problem = "";
+            public int Clients;
+            public readonly List<string> ClientIps = new List<string>();
+        }
+        public static HotspotState HotspotNow() {
+            var h = new HotspotState();
+            try {
+                var profile = TetheringProfile();
+                if (profile == null) { h.Problem = "нет подключения к сети — Windows не даст включить хот-спот"; return h; }
+                var cap = NetworkOperatorTetheringManager.GetTetheringCapabilityFromConnectionProfile(profile);
+                if (cap != TetheringCapability.Enabled) { h.Problem = Explain(cap.ToString()); return h; }
+                h.Capable = true;
+                var manager = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
+                try {
+                    var config = manager.GetCurrentAccessPointConfiguration();
+                    h.Ssid = config.Ssid ?? ""; h.Passphrase = config.Passphrase ?? "";
+                } catch (Exception) { }
+                h.On = manager.TetheringOperationalState == TetheringOperationalState.On;
+                if (!h.On) return h;
+                h.Clients = (int)manager.ClientCount;
+                h.Address = HotspotIPv4();
+                NetworkInterface direct = null;
+                try { direct = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n => n.OperationalStatus == OperationalStatus.Up && WirelessDirect(n)); } catch (Exception) { }
+                foreach (var client in manager.GetTetheringClients()) {
+                    var ips = client.HostNames.Where(x => x.Type == Windows.Networking.HostNameType.Ipv4).Select(x => x.CanonicalName).ToList();
+                    if (ips.Count == 0 && direct != null) {
+                        try { ips = NeighborIPs(direct.GetIPProperties().GetIPv4Properties().Index, client.MacAddress); } catch (Exception) { }
+                    }
+                    h.ClientIps.AddRange(ips);
+                }
+            } catch (Exception e) { h.Problem = FactError(e); }
+            return h;
+        }
+        public sealed class Lan { public string Name, Address, Gateway; public bool Hotspot; public int Prefix; }
+        public static List<Lan> Addresses() {
+            var list = new List<Lan>();
+            try {
+                foreach (var n in NetworkInterface.GetAllNetworkInterfaces()) {
+                    if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    var props = n.GetIPProperties();
+                    var gw = props.GatewayAddresses.Select(g => g.Address).FirstOrDefault(Usable);
+                    bool hot = false;
+                    try { hot = WirelessDirect(n); } catch (Exception) { }
+                    foreach (var a in props.UnicastAddresses) {
+                        if (!Usable(a.Address)) continue;
+                        int prefix = 24;
+                        try { prefix = a.PrefixLength; } catch (Exception) { }
+                        list.Add(new Lan { Name = n.Name, Address = a.Address.ToString(), Gateway = gw == null ? null : gw.ToString(), Hotspot = hot, Prefix = prefix });
+                    }
+                }
+            } catch (Exception) { }
+            return list.OrderByDescending(l => l.Gateway != null).ThenBy(l => l.Hotspot).ToList();
+        }
+        public static string PrimaryIPv4() {
+            var lan = Addresses().FirstOrDefault(l => l.Gateway != null && !l.Hotspot) ?? Addresses().FirstOrDefault();
+            return lan == null ? null : lan.Address;
+        }
+        public static string LocalAddressFor(IPAddress peer) {
+            try {
+                using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)) {
+                    socket.Connect(new IPEndPoint(peer, 9));
+                    var local = ((IPEndPoint)socket.LocalEndPoint).Address;
+                    return Usable(local) ? local.ToString() : null;
+                }
+            } catch (Exception) { return null; }
+        }
+        public static List<string> OpenPort(IEnumerable<string> hosts, int port, int timeoutMs) {
+            var found = new System.Collections.Concurrent.ConcurrentBag<string>();
+            var list = hosts.Distinct().ToList();
+            System.Threading.Tasks.Parallel.ForEach(list, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 64 }, host => {
+                IPAddress ip;
+                if (!IPAddress.TryParse(host, out ip)) return;
+                using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)) {
+                    try {
+                        var result = socket.BeginConnect(ip, port, null, null);
+                        if (result.AsyncWaitHandle.WaitOne(timeoutMs) && socket.Connected) found.Add(host);
+                        else socket.Close();
+                    } catch (Exception) { }
+                }
+            });
+            return list.Where(found.Contains).ToList();
+        }
+        public static IEnumerable<string> Neighbours(string address) {
+            IPAddress ip;
+            if (!IPAddress.TryParse(address, out ip)) yield break;
+            byte[] b = ip.GetAddressBytes();
+            for (int i = 1; i < 255; i++) if (i != b[3]) yield return b[0] + "." + b[1] + "." + b[2] + "." + i;
         }
         public static string Report() {
             var lines = new List<string> { "1. Сеть компьютера" };
@@ -195,12 +292,11 @@ namespace Qashqai {
             int proxy = Hotspot.DnsProxyEnabled();
             lines.Add(proxy < 0 ? "DNS-прокси SharedAccess: состояние неизвестно." :
                 "DNS-прокси SharedAccess (EnableDnsProxy): " + (proxy == 1 ? "включён — при работающем хот-споте занимает порт 53." : "выключен — порт 53 свободен."));
-            lines.Add("Для установки через разрешённый ADB освобождать порт 53 не требуется. Кнопка «Исправить порт 53 автоматически» всё делает сама.");
             return String.Join(Environment.NewLine, lines);
         }
 
         [DllImport("iphlpapi.dll")] static extern uint GetIpNetTable(IntPtr p, ref int size, bool sort);
-        static List<string> NeighborIPs(int index, string mac) {
+        internal static List<string> NeighborIPs(int index, string mac) {
             var ips = new List<string>();
             string wanted = (mac ?? "").Replace(":","").Replace("-","");
             if (wanted.Length != 12) return ips;
@@ -231,7 +327,6 @@ namespace Qashqai {
         [DllImport("iphlpapi.dll")] static extern uint GetExtendedUdpTable(IntPtr p, ref int size, bool sort, int family, int table, uint reserved);
         internal static List<string> Owners(bool udp, bool v6, int port) {
             int family = v6 ? 23 : 2, size = 0;
-            // UDP_TABLE_OWNER_PID and TCP_TABLE_OWNER_PID_LISTENER.
             Func<IntPtr, uint> read = p => udp ? GetExtendedUdpTable(p, ref size, false, family, 1, 0) :
                 GetExtendedTcpTable(p, ref size, false, family, 3, 0);
             uint result = read(IntPtr.Zero);

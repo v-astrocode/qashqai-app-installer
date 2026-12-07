@@ -30,12 +30,85 @@ namespace Qashqai {
                     row.Contains("PID " + Process.GetCurrentProcess().Id + " ")), "TCP listener " + address);
             } finally { tcp.Stop(); }
         }
+        static string Fetch(string url, string body, int[] range, out int status) {
+            var request = (HttpWebRequest)WebRequest.Create(url);
+            request.Timeout = 8000;
+            request.ServerCertificateValidationCallback = (a, b, c, d) => true;
+            if (range != null) request.AddRange(range[0], range[1]);
+            if (body != null) {
+                request.Method = "POST";
+                request.ContentType = "application/x-www-form-urlencoded";
+                byte[] data = System.Text.Encoding.UTF8.GetBytes(body);
+                using (var s = request.GetRequestStream()) s.Write(data, 0, data.Length);
+            }
+            try {
+                using (var response = (HttpWebResponse)request.GetResponse())
+                using (var reader = new StreamReader(response.GetResponseStream())) { status = (int)response.StatusCode; return reader.ReadToEnd(); }
+            } catch (WebException e) {
+                var r = e.Response as HttpWebResponse;
+                if (r == null) throw;
+                status = (int)r.StatusCode; return "";
+            }
+        }
+        static int FreePort() {
+            var l = new TcpListener(IPAddress.Loopback, 0); l.Start();
+            int port = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return port;
+        }
+        static void TestStore() {
+            var parsed = Json.Parse("﻿{\"apps\": [{\"packageName\": \"a.b\", \"versionCode\": 3, \"x\": [true, null, 1.5, \"\\u0416\"]}]}") as JObj;
+            var app = ((System.Collections.Generic.List<object>)parsed["apps"])[0] as JObj;
+            Check(app.Str("packageName") == "a.b" && app.Str("versionCode") == "3" && Json.Write(app["x"]) == "[true, null, 1.5, \"\\u0416\"]", "JSON parse and write");
+            string dir = Path.Combine(Path.GetTempPath(), "Qashqai-store-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(dir, "apks"));
+            try {
+                File.WriteAllText(Path.Combine(dir, "catalog.json"), "{\"apps\": [{\"packageName\": \"cn.test.app\", \"APPNAME\": \"Тест\", \"fileName\": \"test.apk\", \"versionCode\": 7, \"versionName\": \"1.7\"}, {\"packageName\": \"missing.app\", \"fileName\": \"missing.apk\"}]}", new System.Text.UTF8Encoding(true));
+                byte[] apk = System.Text.Encoding.ASCII.GetBytes("0123456789abcdef");
+                File.WriteAllBytes(Path.Combine(dir, "apks", "test.apk"), apk);
+                string md5;
+                using (var h = System.Security.Cryptography.MD5.Create()) md5 = BitConverter.ToString(h.ComputeHash(apk)).Replace("-", "").ToLowerInvariant();
+                using (var server = new StoreServer(dir, 0, 0)) {
+                    server.Start();
+                    string root = "http://127.0.0.1:" + server.Port;
+                    int status;
+                    Check(Fetch(root + "/_health", null, null, out status).Contains("\"status\": \"ok\"") && status == 200, "store health");
+                    string all = Fetch(root + "/", "api=iov.appStore.allPackageName", null, out status);
+                    Check(all.IndexOf("com.szlanyou.appstore") > 0 && all.IndexOf("com.szlanyou.appstore") < all.IndexOf("cn.test.app"), "allPackageName lists the store app first");
+                    string list = Fetch(root + "/api", "api=iov.appStore.appList&x=1", null, out status);
+                    Check(list.Contains(md5) && list.Contains("http://vitota.venucia.com/download/test.apk") && !list.Contains("missing.apk") && list.Contains("\"versionCode\": 7"), "appList rows with hashes, only present files");
+                    string detail = Fetch(root + "/", "{\"api\": \"iov.appStore.appDetail\", \"packageName\": \"cn.test.app\"}", null, out status);
+                    Check(detail.Contains("\"appInfo\": {\"activityEndTime\""), "appDetail with JSON body");
+                    Check(Fetch(root + "/download/test.apk", null, null, out status) == "0123456789abcdef" && status == 200, "APK download");
+                    Check(Fetch(root + "/download/test.apk", null, new[] { 2, 5 }, out status) == "2345" && status == 206, "APK download resume (Range)");
+                    string raw;
+                    using (var client = new TcpClient("127.0.0.1", server.Port)) {
+                        var stream = client.GetStream();
+                        byte[] req = System.Text.Encoding.ASCII.GetBytes("GET /download/..%5C..%5Capks%5Ctest.apk HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+                        stream.Write(req, 0, req.Length);
+                        raw = new StreamReader(stream).ReadToEnd();
+                    }
+                    Fetch(root + "/download/nothing.apk", null, null, out status);
+                    Check(raw.StartsWith("HTTP/1.1 404") && status == 404, "download refuses paths outside apks");
+                    Check(Fetch(root + "/x", "api=ly.app.tinker.latestPatch.get.v2", null, out status).Contains("patchUrl"), "tinker no-patch answer");
+                    Check(server.Requests >= 3, "store activity is reported");
+                }
+                string kit = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "..", "01_Сервер_на_компьютере", "server", "certs"));
+                if (File.Exists(Path.Combine(kit, "server.key"))) {
+                    Directory.CreateDirectory(Path.Combine(dir, "certs"));
+                    File.Copy(Path.Combine(kit, "server.crt"), Path.Combine(dir, "certs", "server.crt"));
+                    File.Copy(Path.Combine(kit, "server.key"), Path.Combine(dir, "certs", "server.key"));
+                    using (var server = new StoreServer(dir, 0, FreePort())) {
+                        server.Start();
+                        int status;
+                        Check(server.Https && Fetch("https://127.0.0.1:" + server.SecurePort + "/_health", null, null, out status).Contains("\"https_cert\": true"), "HTTPS with kit certificate (PEM RSA key)");
+                    }
+                } else Console.WriteLine("SKIP HTTPS: kit certificate not found");
+            } finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+        }
         [STAThread] static int Main(string[] args) {
-            // Fixture process for checking the real process/argument/exit-code boundary.
             if (args.Length != 0) {
                 if (args[0] == "echo") { Console.OutputEncoding = System.Text.Encoding.UTF8; Console.Write(args[1]); return 0; }
-                if (args.Length == 4 && args[0] == "-t" && args[1] == "7" && args[2] == "install" && File.Exists(args[3])) {
-                    if (Path.GetFileName(args[3]).StartsWith("failed")) { Console.WriteLine("Failure [INSTALL_FAILED_TEST]"); return 0; }
+                if (args.Length == 5 && args[0] == "-t" && args[1] == "7" && args[2] == "install" && args[3] == "-r" && File.Exists(args[4])) {
+                    if (Path.GetFileName(args[4]).StartsWith("failed")) { Console.WriteLine("Failure [INSTALL_FAILED_TEST]"); return 0; }
                     Console.WriteLine("Success"); return 0;
                 }
                 return 3;
@@ -76,9 +149,11 @@ namespace Qashqai {
             } finally { Directory.Delete(temp); }
             TestSockets(IPAddress.Loopback);
             if (Socket.OSSupportsIPv6) TestSockets(IPAddress.IPv6Loopback);
-            // Встроенная DNS-подмена мастера (порт 53 в работе, здесь — свободный порт).
             int dnsPort;
             using (var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0))) dnsPort = ((IPEndPoint)probe.Client.LocalEndPoint).Port;
+            using (var auto = new DnsRedirect(0, new IPEndPoint(IPAddress.Loopback, 9))) {
+                Check(auto.TargetFor(IPAddress.Loopback) == "127.0.0.1" && auto.TargetFor(IPAddress.Parse("8.8.8.8")) == Network.LocalAddressFor(IPAddress.Parse("8.8.8.8")), "DNS answers with the address facing the client");
+            }
             using (var redirect = new DnsRedirect(dnsPort, new IPEndPoint(IPAddress.Loopback, 9))) {
                 redirect.Target = "192.168.137.99";
                 redirect.Start();
@@ -111,6 +186,7 @@ namespace Qashqai {
                     Check(DnsRedirect.ParseA(answer, answer.Length) == "192.168.137.99", "DNS over TCP redirects too");
                 }
             }
+            TestStore();
             string report = Network.Report();
             Check(report.Contains("IPv4") && report.Contains("UDP IPv4") && report.Contains("TCP IPv6"),"live Windows network report");
             Check(Network.RouteTo(IPAddress.Loopback) == "", "loopback excluded from device routing");

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -12,6 +13,7 @@ using Microsoft.Win32;
 namespace Qashqai {
     internal static class Hotspot {
         const string Parameters = @"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters";
+        public static volatile bool ProxyDisabledByUs;
 
         public static bool IsAdmin() {
             using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent()) {
@@ -19,7 +21,6 @@ namespace Qashqai {
                 return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
             }
         }
-        // 1 = включён, 0 = отключён, -1 = прочитать не удалось.
         public static int DnsProxyEnabled() {
             try {
                 using (var key = Registry.LocalMachine.OpenSubKey(Parameters)) {
@@ -45,7 +46,6 @@ namespace Qashqai {
             return "192.168.137.1";
         }
         public static string RestartSharedAccess() {
-            // Зависимую службу раздача держит за собой; останавливаем обе, затем поднимаем SharedAccess.
             foreach (string name in new[] { "icssvc", "SharedAccess" }) {
                 try {
                     using (var s = new ServiceController(name))
@@ -65,13 +65,14 @@ namespace Qashqai {
                 using (var hotspotService = new ServiceController("icssvc"))
                     if (hotspotService.Status == ServiceControllerStatus.Stopped) hotspotService.Start();
             } catch (Exception) { }
-            using (var check = new ServiceController("SharedAccess")) return "SharedAccess: " + check.Status + ".";
+            using (var check = new ServiceController("SharedAccess")) return "Служба SharedAccess: " + check.Status + ".";
         }
         public static string DisableDnsProxy() {
             using (var key = Registry.LocalMachine.OpenSubKey(Parameters, true)) {
                 if (key == null) throw new InvalidOperationException("Не открывается раздел SharedAccess в реестре.");
                 key.SetValue("EnableDnsProxy", 0, RegistryValueKind.DWord);
             }
+            ProxyDisabledByUs = true;
             return RestartSharedAccess();
         }
         public static string EnableDnsProxy() {
@@ -79,10 +80,14 @@ namespace Qashqai {
                 using (var key = Registry.LocalMachine.OpenSubKey(Parameters, true)) {
                     if (key != null) key.SetValue("EnableDnsProxy", 1, RegistryValueKind.DWord);
                 }
+                ProxyDisabledByUs = false;
                 return RestartSharedAccess();
             } catch (Exception e) { throw new InvalidOperationException("Не удалось вернуть DNS-прокси: " + e.GetBaseException().Message); }
         }
-        // Ждёт, пока порт 53 освободится (после перезапуска SharedAccess).
+        public static void RestoreIfChanged() {
+            if (!ProxyDisabledByUs) return;
+            try { EnableDnsProxy(); } catch (Exception) { }
+        }
         public static bool WaitPortFree(int seconds, out string owner) {
             owner = "";
             for (int i = 0; i < seconds; i++) {
@@ -96,99 +101,106 @@ namespace Qashqai {
             return false;
         }
         public static void Firewall() {
+            string exe = Process.GetCurrentProcess().MainModule.FileName;
             Run("netsh", "advfirewall firewall delete rule name=\"P200 Store Server\"");
             Run("netsh", "advfirewall firewall delete rule name=\"P200 Store Server UDP\"");
+            Run("netsh", "advfirewall firewall delete rule name=\"Qashqai App Installer\"");
             Run("netsh", "advfirewall firewall add rule name=\"P200 Store Server\" dir=in action=allow protocol=TCP localport=53,80,443");
             Run("netsh", "advfirewall firewall add rule name=\"P200 Store Server UDP\" dir=in action=allow protocol=UDP localport=53");
+            Run("netsh", "advfirewall firewall add rule name=\"Qashqai App Installer\" dir=in action=allow program=\"" + exe + "\" enable=yes");
         }
         static void Run(string exe, string arguments) {
             var info = new ProcessStartInfo(exe, arguments) { UseShellExecute = false, CreateNoWindow = true };
             using (Process p = Process.Start(info)) p.WaitForExit(15000);
         }
 
-        // Полный сценарий из «Хот-спот_порт_53_инструкция.txt»: сам находит IP, освобождает порт 53,
-        // запускает подмену и включает хот-спот обратно. log получает строки прогресса.
-        public static string Fix(Action<string> log, DnsRedirect dns) {
-            var steps = new StringBuilder();
-            Action<string> say = m => { steps.AppendLine(m); if (log != null) log(m); };
-            say("Шаг 1. Определяю адрес хот-спота…");
-            string address = HotspotAddress();
-            dns.Target = address;
-            say("    Адрес ноутбука в хот-споте: " + address);
-            say("Шаг 2. Выключаю хот-спот на время исправления…");
-            try { say("    " + Network.StopHotspot()); }
-            catch (Exception e) { say("    Не удалось выключить: " + e.GetBaseException().Message + " — продолжаю."); }
-            say("Шаг 3. Отключаю DNS-прокси Windows и перезапускаю SharedAccess…");
-            say("    " + DisableDnsProxy());
-            say("Шаг 4. Жду освобождения порта 53…");
-            string owner;
-            if (!WaitPortFree(12, out owner))
-                throw new InvalidOperationException("Порт 53 остался занят: " + owner +
-                    ". Обычно это VPN, антивирус или другая программа — закройте её и повторите.");
-            say("    Порт 53 свободен.");
-            say("Шаг 5. Запускаю подмену DNS на порту 53…");
-            dns.Start();
-            say("    Подмена запущена. Домены магазина идут на " + address + ", остальные — на обычный DNS 8.8.8.8.");
-            say("Шаг 6. Включаю хот-спот обратно…");
-            try { say("    " + Network.StartHotspot()); }
-            catch (Exception e) { say("    Включите «Мобильный хот-спот» вручную: " + e.GetBaseException().Message); }
-            string fresh = Network.HotspotIPv4();
-            if (fresh != null && fresh != address) { address = fresh; dns.Target = address; say("    Адрес уточнён: " + address); }
-            say("Шаг 7. Открываю порты 53, 80, 443 в брандмауэре…");
-            Firewall();
-            say("    Готово.");
-            say("Шаг 8. Проверяю…");
-            say(Verify(dns, address));
-            return steps.ToString();
+        public static List<int> PythonOn53() {
+            var pids = new List<int>();
+            try {
+                foreach (string row in Network.Owners(true, false, 53).Concat(Network.Owners(false, false, 53))) {
+                    int at = row.IndexOf("PID ", StringComparison.Ordinal);
+                    if (at < 0 || row.IndexOf("python", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    int pid;
+                    if (Int32.TryParse(new string(row.Substring(at + 4).TakeWhile(Char.IsDigit).ToArray()), out pid)) pids.Add(pid);
+                }
+            } catch (Exception) { }
+            return pids.Distinct().ToList();
         }
-        public static string Verify(DnsRedirect dns, string address) {
-            var lines = new List<string>();
-            try {
-                var sockets = Network.Owners(true, false, 53);
-                int mine = Process.GetCurrentProcess().Id;
-                bool own = sockets.Any(s => s.Contains("PID " + mine + " "));
-                lines.Add(own ? "    UDP 53 слушает мастер (PID " + mine + ") — правильно." :
-                    "    UDP 53 слушает НЕ мастер: " + String.Join("; ", sockets.ToArray()));
-            } catch (Exception e) { lines.Add("    Порт 53 проверить не удалось: " + e.GetBaseException().Message); }
-            try {
-                string answer = dns.Ask("nvitapp.venucia.com", address);
-                lines.Add(answer == address ? "    DNS-проверка: nvitapp.venucia.com -> " + address + " — работает." :
-                    "    DNS-проверка вернула «" + answer + "» вместо " + address + ".");
-            } catch (Exception e) { lines.Add("    DNS-проверка не удалась: " + e.GetBaseException().Message); }
-            return String.Join(Environment.NewLine, lines.ToArray());
+
+        public static void FreePort53(Action<string> say, bool hotspotMode) {
+            string owner;
+            var owners = new List<string>();
+            try { owners = Network.Owners(true, false, 53); } catch (Exception) { }
+            if (owners.Count == 0) { say("Порт 53 свободен."); return; }
+            say("Порт 53 занят: " + String.Join("; ", owners.ToArray()));
+            var python = PythonOn53();
+            if (python.Count > 0) {
+                say("Это старая DNS-подмена Python из комплекта — закрываю её.");
+                foreach (int pid in python) { try { using (var p = Process.GetProcessById(pid)) p.Kill(); } catch (Exception) { } }
+                if (WaitPortFree(6, out owner)) { say("Порт 53 свободен."); return; }
+            }
+            bool svchost = owners.Any(o => o.IndexOf("svchost", StringComparison.OrdinalIgnoreCase) >= 0);
+            if (!svchost && !hotspotMode)
+                throw new InvalidOperationException("Порт 53 занят программой " + String.Join("; ", owners.ToArray()) +
+                    ". Обычно это VPN, антивирус или «общий доступ к интернету». Закройте её и повторите.");
+            if (hotspotMode) {
+                say("Выключаю хот-спот на время перенастройки…");
+                try { say(Network.StopHotspot()); } catch (Exception e) { say("Не удалось выключить: " + e.GetBaseException().Message + " — продолжаю."); }
+            }
+            say("Отключаю DNS-прокси Windows (EnableDnsProxy = 0) и перезапускаю SharedAccess…");
+            say(DisableDnsProxy());
+            if (!WaitPortFree(15, out owner))
+                throw new InvalidOperationException("Порт 53 остался занят: " + owner + ". Закройте VPN, антивирус или программу, которая держит порт, и повторите.");
+            say("Порт 53 свободен.");
         }
     }
 
-    // Крошечный DNS-сервер: домены магазина -> этот компьютер, остальное -> обычный DNS.
-    // Заменяет dns_redirect.py из комплекта, чтобы мастер не зависел от Python.
     internal sealed class DnsRedirect : IDisposable {
         public static readonly string[] Suffixes = { "venucia.com", "dongfeng-nissan.com.cn" };
         Socket udp;
         TcpListener tcp;
-        Thread udpLoop, tcpLoop;
         volatile bool stopped;
         volatile string target;
-        readonly IPEndPoint upstream;
+        readonly IPEndPoint[] upstreams;
+        volatile int preferred;
         readonly int port;
+        readonly ConcurrentDictionary<string, string> localFor = new ConcurrentDictionary<string, string>();
         public int Port { get { return port; } }
+        public int Hits;
         public event Action<string> Log;
+        public event Action<IPAddress, string> Redirected;
         public string Target { get { return target; } set { target = value; } }
 
-        public DnsRedirect(int listenPort) : this(listenPort, new IPEndPoint(IPAddress.Parse("8.8.8.8"), 53)) { }
-        public DnsRedirect(int listenPort, IPEndPoint upstreamServer) { port = listenPort; upstream = upstreamServer; }
+        public DnsRedirect(int listenPort) : this(listenPort, new[] { "8.8.8.8", "77.88.8.8", "1.1.1.1" }.Select(a => new IPEndPoint(IPAddress.Parse(a), 53)).ToArray()) { }
+        public DnsRedirect(int listenPort, IPEndPoint upstreamServer) : this(listenPort, new[] { upstreamServer }) { }
+        public DnsRedirect(int listenPort, IPEndPoint[] upstreamServers) { port = listenPort; upstreams = upstreamServers; }
 
         public void Start() {
             udp = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
             udp.ExclusiveAddressUse = true;
-            udp.Bind(new IPEndPoint(IPAddress.Any, port)); // занятый порт даст исключение 10048
+            try { udp.IOControl(-1744830452, new byte[] { 0, 0, 0, 0 }, null); } catch (Exception) { }
+            udp.Bind(new IPEndPoint(IPAddress.Any, port));
             tcp = new TcpListener(IPAddress.Any, port);
             tcp.Server.ExclusiveAddressUse = true;
-            tcp.Start();
-            udpLoop = new Thread(UdpAccept) { IsBackground = true, Name = "dns-udp" };
-            tcpLoop = new Thread(TcpAccept) { IsBackground = true, Name = "dns-tcp" };
-            udpLoop.Start(); tcpLoop.Start();
+            try { tcp.Start(); } catch (Exception) { udp.Close(); throw; }
+            new Thread(UdpAccept) { IsBackground = true, Name = "dns-udp" }.Start();
+            new Thread(TcpAccept) { IsBackground = true, Name = "dns-tcp" }.Start();
         }
         void Note(string line) { var handler = Log; if (handler != null) handler(line); }
+
+        public string TargetFor(IPAddress client) {
+            string fixedTarget = target;
+            if (!String.IsNullOrEmpty(fixedTarget)) return fixedTarget;
+            if (client == null || IPAddress.Any.Equals(client)) return Network.PrimaryIPv4() ?? "127.0.0.1";
+            if (IPAddress.IsLoopback(client)) return "127.0.0.1";
+            string key = client.ToString();
+            string cached;
+            if (localFor.TryGetValue(key, out cached)) return cached;
+            string local = Network.LocalAddressFor(client) ?? Network.PrimaryIPv4() ?? "127.0.0.1";
+            localFor[key] = local;
+            return local;
+        }
+
         void UdpAccept() {
             var buffer = new byte[4096];
             while (!stopped) {
@@ -200,7 +212,7 @@ namespace Qashqai {
                 Array.Copy(buffer, query, size);
                 EndPoint to = remote;
                 ThreadPool.QueueUserWorkItem(delegate {
-                    try { byte[] response = Answer(query); if (response != null) udp.SendTo(response, to); }
+                    try { byte[] response = Answer(query, false, ((IPEndPoint)to).Address); if (response != null) udp.SendTo(response, to); }
                     catch (Exception) { }
                 });
             }
@@ -219,7 +231,7 @@ namespace Qashqai {
                         if (size < 12 || size > 4096) return;
                         byte[] query = Read(client, size);
                         if (query == null) return;
-                        byte[] response = Answer(query, true);
+                        byte[] response = Answer(query, true, ((IPEndPoint)client.RemoteEndPoint).Address);
                         if (response == null) return;
                         byte[] framed = new byte[response.Length + 2];
                         framed[0] = (byte)(response.Length >> 8); framed[1] = (byte)response.Length;
@@ -240,19 +252,27 @@ namespace Qashqai {
             }
             return data;
         }
-        byte[] Answer(byte[] query) { return Answer(query, false); }
-        byte[] Answer(byte[] query, bool viaTcp) {
+        byte[] Answer(byte[] query, bool viaTcp, IPAddress client) {
             if (query.Length < 12) return null;
             string name = ReadName(query, 12);
             if (name == null) return null;
             if (Matches(name)) {
-                Note("[REDIRECT] " + name + " -> " + target);
-                return RedirectResponse(query);
+                string address = TargetFor(client);
+                Interlocked.Increment(ref Hits);
+                Note("[DNS] " + name + " -> " + address + "  (спросил " + client + ")");
+                var h = Redirected; if (h != null) { try { h(client, name); } catch (Exception) { } }
+                return RedirectResponse(query, address);
             }
-            try {
-                byte[] proxied = viaTcp ? ProxyTcp(query) : ProxyUdp(query);
-                if (proxied != null) return proxied;
-            } catch (Exception e) { Note("[upstream fail] " + name + " (" + e.GetBaseException().Message + ")"); }
+            int start = preferred;
+            for (int i = 0; i < upstreams.Length; i++) {
+                int index = (start + i) % upstreams.Length;
+                try {
+                    byte[] proxied = viaTcp ? ProxyTcp(query, upstreams[index]) : ProxyUdp(query, upstreams[index]);
+                    if (proxied != null) { preferred = index; return proxied; }
+                } catch (Exception e) {
+                    if (i == upstreams.Length - 1) Note("[DNS] нет ответа для " + name + " (" + e.GetBaseException().Message + ")");
+                }
+            }
             return ErrorResponse(query);
         }
         public static bool Matches(string name) {
@@ -296,10 +316,10 @@ namespace Qashqai {
             ReadName(query, 12, out end);
             return end < 0 ? query.Length : Math.Min(query.Length, end + 4);
         }
-        byte[] RedirectResponse(byte[] query) {
+        static byte[] RedirectResponse(byte[] query, string target) {
             int questionEnd = QuestionEnd(query);
             int qtype = query[questionEnd - 4] * 256 + query[questionEnd - 3];
-            ushort flags = (ushort)(0x8000 | 0x0400 | ((query[2] & 0x01) << 8)); // ответ, авторитетный, RD из запроса
+            ushort flags = (ushort)(0x8000 | 0x0400 | ((query[2] & 0x01) << 8));
             IPAddress address = null;
             bool hasAddress = qtype == 1 && IPAddress.TryParse(target, out address);
             byte[] header = Header(query, flags, hasAddress ? (ushort)1 : (ushort)0);
@@ -314,9 +334,9 @@ namespace Qashqai {
             }
             return response;
         }
-        byte[] ErrorResponse(byte[] query) {
+        static byte[] ErrorResponse(byte[] query) {
             int questionEnd = QuestionEnd(query);
-            ushort flags = (ushort)(0x8000 | ((query[2] & 0x01) << 8) | 0x0002); // SERVFAIL
+            ushort flags = (ushort)(0x8000 | ((query[2] & 0x01) << 8) | 0x0002);
             byte[] header = Header(query, flags, 0);
             byte[] response = new byte[header.Length + (questionEnd - 12)];
             Array.Copy(header, response, header.Length);
@@ -331,9 +351,9 @@ namespace Qashqai {
             };
         }
 
-        byte[] ProxyUdp(byte[] query) {
+        static byte[] ProxyUdp(byte[] query, IPEndPoint upstream) {
             using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)) {
-                socket.SendTimeout = 4000; socket.ReceiveTimeout = 4000;
+                socket.SendTimeout = 2500; socket.ReceiveTimeout = 2500;
                 socket.SendTo(query, upstream);
                 byte[] buffer = new byte[4096];
                 int size = socket.Receive(buffer);
@@ -342,9 +362,9 @@ namespace Qashqai {
                 return answer;
             }
         }
-        byte[] ProxyTcp(byte[] query) {
+        static byte[] ProxyTcp(byte[] query, IPEndPoint upstream) {
             using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)) {
-                socket.SendTimeout = 4000; socket.ReceiveTimeout = 4000;
+                socket.SendTimeout = 3000; socket.ReceiveTimeout = 3000;
                 socket.Connect(upstream);
                 byte[] framed = new byte[query.Length + 2];
                 framed[0] = (byte)(query.Length >> 8); framed[1] = (byte)query.Length;
@@ -355,7 +375,6 @@ namespace Qashqai {
                 return Read(socket, prefix[0] * 256 + prefix[1]);
             }
         }
-        // Локальная проверка: шлёт запрос на собственный слушатель и возвращает первый A-адрес ответа.
         public string Ask(string name, string viaAddress) {
             byte[] query = BuildQuery(0x1234, name, 1);
             using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)) {
@@ -369,11 +388,11 @@ namespace Qashqai {
         public static byte[] BuildQuery(ushort id, string name, ushort qtype) {
             var packet = new List<byte>();
             packet.Add((byte)(id >> 8)); packet.Add((byte)id);
-            packet.Add(0x01); packet.Add(0x00); // стандартный запрос с рекурсией
-            packet.Add(0x00); packet.Add(0x01); // один вопрос
-            packet.Add(0x00); packet.Add(0x00); // ANCOUNT
-            packet.Add(0x00); packet.Add(0x00); // NSCOUNT
-            packet.Add(0x00); packet.Add(0x00); // ARCOUNT
+            packet.Add(0x01); packet.Add(0x00);
+            packet.Add(0x00); packet.Add(0x01);
+            packet.Add(0x00); packet.Add(0x00);
+            packet.Add(0x00); packet.Add(0x00);
+            packet.Add(0x00); packet.Add(0x00);
             foreach (string label in name.TrimEnd('.').Split('.')) {
                 packet.Add((byte)label.Length);
                 packet.AddRange(Encoding.ASCII.GetBytes(label));
@@ -388,7 +407,7 @@ namespace Qashqai {
             ReadName(message, 12, out end);
             if (end < 0 || end + 4 > size) return null;
             int answers = message[6] * 256 + message[7];
-            int position = end + 4; // за именем вопроса идут QTYPE и QCLASS
+            int position = end + 4;
             for (int i = 0; i < answers; i++) {
                 ReadName(message, position, out end);
                 if (end < 0 || end + 10 > size) return null;

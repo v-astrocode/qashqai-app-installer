@@ -9,3 +9,7 @@ navibridge/app.crt
 navibridge/app.pk8
 navibridge/build/
 navibridge/dist/
+
+# файлы магазина (закрытый ключ HTTPS и APK) не публикуются
+server/
+store/
