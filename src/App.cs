@@ -132,12 +132,13 @@ namespace Qashqai {
     internal abstract class Dialog : Form {
         protected readonly Stack Body = new Stack(10) { Dock = DockStyle.Fill };
         protected Dialog(string title, int width) {
-            Text = title; Font = Ui.F(10); BackColor = Color.White;
+            Text = title; Font = Ui.F(10); BackColor = Ui.CardBg; ForeColor = Ui.Ink;
             FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
             AutoScaleMode = AutoScaleMode.None;
             Body.Padding = new Padding(Ui.S(22), Ui.S(18), Ui.S(22), Ui.S(18));
-            Body.BackColor = Color.White;
+            Body.BackColor = Ui.CardBg;
+            HandleCreated += (s, e) => Ui.DarkFrame(this);
             Controls.Add(Body);
             ClientSize = new Size(Ui.S(width), Ui.S(200));
             Shown += (s, e) => Fit();
@@ -148,7 +149,9 @@ namespace Qashqai {
             Ui.Reflow(Body);
         }
         protected TextBox Input(string text) {
-            return new TextBox { Text = text, Font = Ui.F(12), BorderStyle = BorderStyle.FixedSingle };
+            var box = new TextBox { Text = text, Font = Ui.F(12), BorderStyle = BorderStyle.FixedSingle };
+            Ui.DarkInput(box);
+            return box;
         }
     }
 
@@ -156,8 +159,8 @@ namespace Qashqai {
         public const string Wallet = "TQDMEfmBzCA325yNCccGFVCx6QLSLUfU3B";
         public DonateDialog() : base("Поддержать автора", 640) {
             Icon = null; ShowIcon = false;
-            Body.Controls.Add(new Txt("Спасибо, что пользуетесь мастером", Ui.Semi(13), Ui.Ink));
-            Body.Controls.Add(new Txt("Если он помог, можно отправить донат на любую сумму.", Ui.F(10), Ui.Muted));
+            Body.Controls.Add(new Txt("Спасибо, что пользуетесь программой", Ui.Semi(13), Ui.Ink));
+            Body.Controls.Add(new Txt("Программа бесплатная. Если она помогла настроить магнитолу, можно поддержать разработку донатом на любую сумму.", Ui.F(10), Ui.Muted));
             var wallet = new Field("USDT TRC20 (TRON)");
             wallet.Value = Wallet;
             Body.Controls.Add(wallet);
@@ -167,6 +170,28 @@ namespace Qashqai {
             Body.Controls.Add(row);
             AcceptButton = ok; CancelButton = ok;
             Shown += (s, e) => ok.Focus();
+        }
+    }
+
+    internal sealed class AppsDialog : Dialog {
+        readonly List<Tick> ticks = new List<Tick>();
+        public List<StockApp> Chosen { get { return ticks.Where(t => t.Checked).Select(t => (StockApp)t.Tag).ToList(); } }
+        public AppsDialog(List<StockApp> apps) : base("Китайские приложения", 560) {
+            Body.Controls.Add(new Txt("Что отключить", Ui.Semi(13), Ui.Ink));
+            Body.Controls.Add(new Txt("Приложения отключаются для пользователя и остаются в прошивке. Жёлтым отмечено то, что лучше оставить.", Ui.F(9.5f), Ui.Muted));
+            var list = new Stack(8);
+            foreach (var app in apps) {
+                var t = new Tick(app.Title, app.Note) { Checked = !app.Caution, Caution = app.Caution, Tag = app };
+                ticks.Add(t);
+                list.Controls.Add(t);
+            }
+            Body.Controls.Add(list);
+            var ok = new UiButton("Отключить выбранные", Ui.IcDelete, Look.Primary) { DialogResult = DialogResult.OK };
+            var cancel = new UiButton("Отмена", null, Look.Secondary) { DialogResult = DialogResult.Cancel };
+            var row = new Flow(8); row.Controls.Add(ok); row.Controls.Add(cancel);
+            Body.Controls.Add(row);
+            AcceptButton = ok; CancelButton = cancel;
+            foreach (var t in ticks) t.Changed += () => { ok.Enabled = ticks.Any(x => x.Checked); };
         }
     }
 
@@ -196,6 +221,7 @@ namespace Qashqai {
             Body.Controls.Add(new Txt("Сопряжение по коду (Android 11+)", Ui.Semi(12), Ui.Ink));
             Body.Controls.Add(new Txt("На магнитоле: «Беспроводная отладка» → «Сопряжение с помощью кода». Сверьте адрес с экраном.", Ui.F(9.5f), Ui.Muted));
             Body.Controls.Add(new Txt("Адрес и порт сопряжения", Ui.F(9), Ui.Muted));
+            Ui.DarkInput(endpoint);
             endpoint.Items.AddRange(choices); if (choices.Length == 1) endpoint.SelectedIndex = 0;
             Body.Controls.Add(endpoint);
             Body.Controls.Add(new Txt("Шестизначный код", Ui.F(9), Ui.Muted));

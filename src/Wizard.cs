@@ -33,8 +33,8 @@ namespace Qashqai {
             g.Clear(back);
             Ui.Smooth(g);
             var r = new Rectangle(0, 0, Dot, Dot);
-            using (var b = new SolidBrush(Ui.Mix(back, Ui.Graphite, 0.08f))) g.FillEllipse(b, r.X + 0.5f, r.Y + 0.5f, r.Width - 1.5f, r.Height - 1.5f);
-            TextRenderer.DrawText(g, number, Ui.Semi(8.5f), r, Ui.Graphite, Ui.Center);
+            using (var b = new SolidBrush(Ui.Mix(back, Ui.Accent, 0.22f))) g.FillEllipse(b, r.X + 0.5f, r.Y + 0.5f, r.Width - 1.5f, r.Height - 1.5f);
+            TextRenderer.DrawText(g, number, Ui.Semi(8.5f), r, Ui.Ink, Ui.Center);
             TextRenderer.DrawText(g, Text, Font, new Rectangle(TextX, TextTop, Width - TextX, Height - TextTop), Ui.Ink, Ui.Wrap);
         }
     }
@@ -42,7 +42,7 @@ namespace Qashqai {
     internal sealed class Bar : Panel {
         public Action Arrange;
         bool arranging;
-        public Bar() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true); BackColor = Color.White; }
+        public Bar() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true); BackColor = Ui.Well; }
         protected override void OnLayout(LayoutEventArgs e) {
             base.OnLayout(e);
             if (arranging || Arrange == null) return;
@@ -55,7 +55,7 @@ namespace Qashqai {
         }
     }
 
-    internal sealed class Wizard : Form {
+    internal sealed class Wizard : Form, IFit {
         sealed class Snap {
             public Network.HotspotState Hot;
             public List<Network.Lan> Lan = new List<Network.Lan>();
@@ -85,10 +85,10 @@ namespace Qashqai {
             "Выберите, как соединить компьютер и магнитолу.",
             "Подключите компьютер и магнитолу к одной сети.",
             "Установите сертификаты с флешки. Один раз на магнитолу.",
-            "Магазин запускается сам при открытии шага. Все строки должны стать зелёными.",
+            "Магазин запускается сам при открытии шага.",
             "Установите «ADB по воздуху» из магазина магнитолы и включите в нём отладку.",
             "Подключите магнитолу по Wi-Fi, порт 5555. В «ADB по воздуху» должна быть включена отладка.",
-            "Выполняйте сверху вниз. Первым — «Отключить xml_check».",
+            "Начните с плитки «xml_check», остальное — в любом порядке.",
             "Магазин работает, пока открыто окно мастера."
         };
         int step;
@@ -111,7 +111,10 @@ namespace Qashqai {
         Stack routerBox, hotspotBox, routerDns, hotspotDns;
         StatusRow lanRow, hotRow, hotClientsRow, usbRow, certRow, dnsRow, httpRow, httpsRow, catalogRow, proxyRow, folderRow, vpnRow, unitDnsRow,
             seenRow, listRow, dlRow, toolsRow, devRow, xmlRow, naviRow, amapRow, apkRow, deviceLine, appsRow, localeRow;
-        Stack appsList;
+        Hero heroNet, heroCert, heroStore, heroUnit, heroAdb, heroSetup, heroDone;
+        Tile tXml, tNav, tAmap, tApk, tApps, tLang;
+        UiButton hotSettings, toStore, stopAll, reportBtn;
+        Card feedCard;
         List<StockApp> stock;
         UnitLocale locale;
         string scannedSerial;
@@ -199,6 +202,13 @@ namespace Qashqai {
                 await RefreshAsync();
             };
             FormClosing += OnClosing;
+        }
+        public void Refit() { FitPage(); }
+        protected override void OnHandleCreated(EventArgs e) {
+            base.OnHandleCreated(e);
+            Ui.DarkFrame(this);
+            Ui.DarkScroll(scroller);
+            Ui.DarkScroll(log);
         }
 
         void LayoutBar() {
@@ -325,74 +335,77 @@ namespace Qashqai {
 
         Stack BuildNetwork() {
             var page = NewPage();
-            routerBox = new Stack(14);
-            var pc = Section("Компьютер", null);
+            hotOn = Btn("Включить хот-спот", Ui.IcHotspot, Look.Primary, () => RunOp("Включаю хот-спот", say => Network.StartHotspot()));
+            hotSettings = Btn("Параметры", Ui.IcSettings, Look.Secondary, () => Open("ms-settings:network-mobilehotspot"));
+            heroNet = new Hero(Ui.IcWifi).Add(hotOn, hotSettings);
+            page.Controls.Add(heroNet);
             lanRow = new StatusRow("Сеть компьютера");
+            hotRow = new StatusRow("Хот-спот");
+
+            routerBox = new Stack(14);
+            var pc = Section("IP компьютера", "Понадобится для DNS на роутере.");
             pcIp = new Field("IP КОМПЬЮТЕРА");
-            pc.Controls.Add(lanRow); pc.Controls.Add(pcIp);
+            pc.Controls.Add(pcIp);
             routerBox.Controls.Add(pc);
             var unitCard = Section("Магнитола", null);
             unitCard.Controls.Add(Steps(
                 "Подключите магнитолу к Wi-Fi того же роутера: Настройки → Wi-Fi → ваша сеть.",
-                "Компьютер можно подключить к роутеру кабелем.",
-                "Гостевую сеть не используйте: в ней устройства не видят друг друга."));
+                "Компьютер можно подключить к роутеру кабелем."));
             routerBox.Controls.Add(unitCard);
+            routerBox.Controls.Add(new Fold("Если компьютер не видит магнитолу").Add(Steps(
+                "Гостевая сеть не подойдёт: в ней устройства не видят друг друга.",
+                "Проверьте, что магнитола и компьютер подключены к одному роутеру.")));
             page.Controls.Add(routerBox);
 
             hotspotBox = new Stack(14);
-            var hot = Section("Мобильный хот-спот Windows", null);
-            hotRow = new StatusRow("Хот-спот");
-            hotOn = Btn("Включить хот-спот", Ui.IcHotspot, Look.Primary, () => RunOp("Включаю хот-спот", say => Network.StartHotspot()));
-            hot.Controls.Add(hotRow);
+            var hot = Section("Сеть ноутбука", "Подключите к ней магнитолу.");
             ssid = new Field("ИМЯ СЕТИ (SSID)");
             pass = new Field("ПАРОЛЬ");
             hot.Controls.Add(ssid); hot.Controls.Add(pass);
-            hot.Controls.Add(Row(hotOn, Btn("Параметры хот-спота", Ui.IcSettings, Look.Secondary, () => Open("ms-settings:network-mobilehotspot"))));
             hotspotBox.Controls.Add(hot);
             var hu = Section("Магнитола", null);
             hotClientsRow = new StatusRow("Подключённые устройства");
             hu.Controls.Add(hotClientsRow);
-            hu.Controls.Add(Steps(
-                "На магнитоле: Настройки → Wi-Fi → сеть ноутбука → пароль из поля выше.",
-                "Хот-спот не включается без подключения к сети: подключите ноутбук к точке доступа телефона и нажмите «Включить хот-спот».",
-                "Имя и пароль меняются в «Параметры хот-спота»."));
+            hu.Controls.Add(Steps("На магнитоле: Настройки → Wi-Fi → сеть ноутбука → пароль из поля выше."));
             hotspotBox.Controls.Add(hu);
+            hotspotBox.Controls.Add(new Fold("Если хот-спот не включается").Add(Steps(
+                "Хот-спот не включается без подключения к сети: подключите ноутбук к точке доступа телефона.",
+                "Включите Wi-Fi и выключите режим «в самолёте».",
+                "Имя и пароль сети меняются в «Параметры».")));
             page.Controls.Add(hotspotBox);
             return page;
         }
 
         Stack BuildCerts() {
             var page = NewPage();
-            var usb = Section("Флешка", "Вставьте флешку FAT32 в компьютер и нажмите «Записать на флешку». В корень запишутся Autoboot_VerityCert и папка cert.");
-            usbRow = new StatusRow("Флешка");
-            drives = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Font = Ui.F(10.5f), FlatStyle = FlatStyle.Flat };
             writeUsb = Btn("Записать на флешку", Ui.IcUsb, Look.Primary, () => WriteUsb());
-            usb.Controls.Add(usbRow);
-            usb.Controls.Add(drives);
-            usb.Controls.Add(Row(writeUsb, Btn("Открыть папку сертификатов", Ui.IcFolder, Look.Ghost, () => {
-                string f = StoreFiles.UsbFolder(); if (f != null) Open(f); else Say(State.Bad, "Файлы сертификатов не найдены. Подробности в журнале.");
-            })));
-            page.Controls.Add(usb);
-            var hu = Section("На магнитоле", null);
-            hu.Controls.Add(Steps(
-                "Включите магнитолу и вставьте флешку в её USB-разъём.",
-                "На экране подтвердите установку сертификата (Да / OK).",
-                "Подождите 10–20 секунд и выньте флешку.",
-                "Нажмите «Сертификаты установлены»."));
-            certRow = new StatusRow("Сертификаты");
             certDone = Btn("Сертификаты установлены", Ui.IcCheck, Look.Success, () => {
                 Settings.CertsDone = !Settings.CertsDone; Settings.Save(); UpdateAll();
                 if (Settings.CertsDone) Go(3);
             });
-            hu.Controls.Add(certRow);
-            hu.Controls.Add(Row(certDone));
+            heroCert = new Hero(Ui.IcUsb).Add(writeUsb, certDone);
+            page.Controls.Add(heroCert);
+            var usb = Section("Флешка", "FAT32, до 32 ГБ. В корень запишутся Autoboot_VerityCert и папка cert.");
+            usbRow = new StatusRow("Флешка");
+            drives = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Font = Ui.F(10.5f), FlatStyle = FlatStyle.Flat };
+            Ui.DarkInput(drives);
+            usb.Controls.Add(usbRow);
+            usb.Controls.Add(drives);
+            page.Controls.Add(usb);
+            var hu = Section("На магнитоле", null);
+            hu.Controls.Add(Steps(
+                "Включите магнитолу и вставьте флешку в её USB-разъём.",
+                "Подтвердите установку сертификата на экране.",
+                "Подождите 10–20 секунд, выньте флешку и нажмите «Сертификаты установлены»."));
+            certRow = new StatusRow("Сертификаты");
             page.Controls.Add(hu);
-            var trouble = Section("Магнитола не предложила сертификат", null).Tint(Ui.WarnSoft, Ui.WarnEdge);
-            trouble.Controls.Add(Steps(
+            page.Controls.Add(new Fold("Если магнитола не предложила сертификат").Add(Steps(
                 "Отформатируйте флешку в FAT32: NTFS и exFAT магнитола не читает.",
-                "Проверьте, что Autoboot_VerityCert и папка cert лежат в корне флешки, а не в подпапке.",
-                "Вставьте флешку в другой USB-разъём магнитолы или возьмите другую флешку до 32 ГБ."));
-            page.Controls.Add(trouble);
+                "Проверьте, что Autoboot_VerityCert и папка cert лежат в корне флешки.",
+                "Вставьте флешку в другой USB-разъём или возьмите другую флешку до 32 ГБ."),
+                Row(Btn("Открыть папку сертификатов", Ui.IcFolder, Look.Ghost, () => {
+                    string f = StoreFiles.UsbFolder(); if (f != null) Open(f); else Say(State.Bad, "Файлы сертификатов не найдены. Подробности в журнале.");
+                }))));
             return page;
         }
         async Task WriteUsb() {
@@ -405,18 +418,10 @@ namespace Qashqai {
 
         Stack BuildStore() {
             var page = NewPage();
-            var store = Section("Магазин", null);
-            folderRow = new StatusRow("Файлы магазина");
-            dnsRow = new StatusRow("DNS-подмена, порт 53");
-            httpRow = new StatusRow("Сервер HTTP, порт 80");
-            httpsRow = new StatusRow("Сервер HTTPS, порт 443");
-            catalogRow = new StatusRow("Каталог приложений");
-            vpnRow = new StatusRow("VPN");
-            store.Controls.AddRange(new Control[] { folderRow, dnsRow, httpRow, httpsRow, catalogRow, vpnRow });
             startStore = Btn("Запустить магазин", Ui.IcPlay, Look.Primary, () => StartStore());
             stopStore = Btn("Остановить", Ui.IcStop, Look.Secondary, () => StopStore());
-            store.Controls.Add(Row(startStore, stopStore));
-            page.Controls.Add(store);
+            heroStore = new Hero(Ui.IcStore).Add(startStore, stopStore);
+            page.Controls.Add(heroStore);
 
             proxyCard = new Card().Tint(Ui.WarnSoft, Ui.WarnEdge);
             proxyRow = new StatusRow("DNS-прокси Windows выключен");
@@ -429,23 +434,32 @@ namespace Qashqai {
             var dnsCard = Section("DNS магнитолы", null);
             unitDnsRow = new StatusRow("DNS магнитолы");
             dnsCard.Controls.Add(unitDnsRow);
-            dnsCard.Controls.Add(new Txt("Первый раз, ADB на магнитоле ещё нет — один из двух способов:\n1) Ноутбук с Wi-Fi: шаг «Способ подключения» → «Ноутбук раздаёт Wi-Fi». DNS настраивать не нужно.\n2) Компьютер + роутер: DNS 1 на роутере = адрес ниже. Настраивается один раз, до подключения ADB.", Ui.Semi(10), Ui.Ink));
             dnsIp = new Field("DNS 1 НА РОУТЕРЕ");
             dnsCard.Controls.Add(dnsIp);
             dnsCard.Controls.Add(Steps(
-                "Откройте настройки роутера кнопкой ниже, войдите паролем администратора.",
-                "Найдите DNS в разделе «Интернет» (WAN), «LAN» или «DHCP». DNS вручную: DNS 1 = этот адрес, DNS 2 пусто. Сохраните.",
-                "На магнитоле выключите и включите Wi-Fi.",
-                "Когда мастер подключится к магнитоле по ADB, верните DNS роутера на автоматический. Дальше мастер перенаправляет DNS магнитолы сам."));
+                "Откройте настройки роутера и войдите паролем администратора.",
+                "Найдите DNS в разделе «Интернет» (WAN), «LAN» или «DHCP». DNS 1 = адрес выше, DNS 2 пусто. Сохраните.",
+                "Выключите и включите Wi-Fi на магнитоле."));
             dnsCard.Controls.Add(Row(Btn("Открыть настройки роутера", Ui.IcGlobe, Look.Secondary, () => OpenRouter())));
-            dnsCard.Controls.Add(new Txt("Пока DNS роутера указывает на компьютер, интернет у всех устройств дома работает только при запущенном мастере.", Ui.F(9.5f), Ui.Warn));
             routerDns.Controls.Add(dnsCard);
+            routerDns.Controls.Add(new Fold("Зачем менять DNS на роутере").Add(new Txt(
+                "На магнитоле нельзя задать DNS вручную, поэтому в первый раз, пока ADB ещё нет, DNS указывается на роутере. Когда мастер подключится к магнитоле по ADB, он перенаправит её DNS сам, и роутер можно вернуть на автоматический DNS. Пока DNS роутера указывает на компьютер, интернет дома работает только при запущенном мастере.", Ui.F(9.5f), Ui.Muted)));
             page.Controls.Add(routerDns);
 
             hotspotDns = new Stack(14);
-            var hd = Section("DNS на магнитоле не меняйте", "Магнитола получает DNS от хот-спота. DNS-прокси Windows занимает порт 53: мастер отключает его при запуске магазина и возвращает при закрытии.");
+            var hd = Section("DNS настраивать не нужно", "Магнитола получает DNS от хот-спота. Мастер освобождает порт 53 при запуске магазина и возвращает настройки Windows при закрытии.");
             hotspotDns.Controls.Add(hd);
             page.Controls.Add(hotspotDns);
+
+            folderRow = new StatusRow("Файлы магазина");
+            dnsRow = new StatusRow("DNS-подмена, порт 53");
+            httpRow = new StatusRow("Сервер HTTP, порт 80");
+            httpsRow = new StatusRow("Сервер HTTPS, порт 443");
+            catalogRow = new StatusRow("Каталог приложений");
+            vpnRow = new StatusRow("VPN");
+            var details = new Card();
+            details.Controls.AddRange(new Control[] { folderRow, dnsRow, httpRow, httpsRow, catalogRow, vpnRow });
+            page.Controls.Add(new Fold("Подробности: DNS, HTTP, HTTPS, каталог").Add(details));
             return page;
         }
         void OpenRouter() {
@@ -455,142 +469,118 @@ namespace Qashqai {
 
         Stack BuildStoreOnUnit() {
             var page = NewPage();
+            toStore = Btn("К магазину на ПК", Ui.IcBack, Look.Secondary, () => Go(3));
+            heroUnit = new Hero(Ui.IcCar).Add(toStore);
+            page.Controls.Add(heroUnit);
             var todo = Section("На магнитоле", null);
             todo.Controls.Add(Steps(
-                "Выключите и включите Wi-Fi, чтобы магнитола взяла новый DNS.",
-                "Откройте «Все приложения» → «Магазин приложений» (应用商店, значок из четырёх квадратов).",
+                "Выключите и включите Wi-Fi.",
+                "Откройте «Все приложения» → «Магазин приложений» (应用商店).",
                 "Установите «ADB по воздуху»: «Установить» (安装), дождитесь 100 %.",
-                "Откройте «ADB по воздуху» и включите в нём отладку.",
-                "RuStore и остальное ставьте только после «Отключить xml_check» на шаге «Настройка магнитолы»: иначе после перезагрузки приложения сотрутся."));
+                "Откройте «ADB по воздуху» и включите отладку.",
+                "Остальные приложения ставьте после плитки «xml_check» на шаге «Настройка магнитолы»."));
             page.Controls.Add(todo);
-            var watch = Section("Обращения магнитолы", null);
             seenRow = new StatusRow("Магнитола обращается к магазину");
             listRow = new StatusRow("Магазин получил список приложений");
             dlRow = new StatusRow("Скачивание приложений");
-            watch.Controls.AddRange(new Control[] { seenRow, listRow, dlRow });
+            feedCard = Section("Обращения магнитолы", null);
             feedText = new Txt("", Ui.Mono(9), Ui.Muted);
-            watch.Controls.Add(feedText);
-            page.Controls.Add(watch);
-            var trouble = Section("Список пустой или не грузится", null).Tint(Ui.WarnSoft, Ui.WarnEdge);
-            trouble.Controls.Add(Steps(
-                "Нет обращений к магазину: проверьте сеть (шаг 2) и DNS 1 на роутере (шаг 4).",
-                "Обращения есть, список пустой: установите сертификаты (шаг 3).",
-                "Список всё равно пустой: смахните магазин из недавних и откройте заново."));
-            page.Controls.Add(trouble);
+            feedCard.Controls.Add(feedText);
+            page.Controls.Add(feedCard);
+            page.Controls.Add(new Fold("Если витрина пустая или не грузится").Add(Steps(
+                "Нет обращений: проверьте сеть (шаг 2) и DNS 1 на роутере (шаг 4).",
+                "Обращения есть, витрина пустая: установите сертификаты (шаг 3).",
+                "Не помогло: смахните магазин из недавних и откройте заново.")));
             return page;
         }
 
         Stack BuildAdb() {
             var page = NewPage();
-            toolsCard = Section("Нужен ADB (Android Platform-Tools)", "Встроенный adb.exe не запустился: обычно его блокирует антивирус. Разрешите adb.exe в антивирусе или нажмите «Скачать у Google», затем «Указать скачанный ZIP…».");
+            findUnit = Btn("Найти автоматически", Ui.IcSearch, Look.Primary, () => FindUnit());
+            byIp = Btn("Ввести IP…", Ui.IcPlug, Look.Secondary, () => ConnectByIp());
+            pairBtn = Btn("Сопряжение по коду", Ui.IcLink, Look.Ghost, () => Pair());
+            heroAdb = new Hero(Ui.IcPlug).Add(findUnit, byIp);
+            page.Controls.Add(heroAdb);
+
+            toolsCard = Section("Нужен ADB", "Встроенный adb.exe не запустился: обычно его блокирует антивирус. Разрешите adb.exe или скачайте Platform-Tools и укажите ZIP.");
             toolsCard.Tint(Ui.WarnSoft, Ui.WarnEdge);
             toolsRow = new StatusRow("ADB не найден");
-            toolsCard.Controls.Add(toolsRow);
             toolsCard.Controls.Add(Row(Btn("Скачать у Google", Ui.IcDownload, Look.Secondary, () => Open(Adb.Download)),
                 Btn("Указать скачанный ZIP…", Ui.IcFolder, Look.Primary, () => ImportTools())));
             page.Controls.Add(toolsCard);
 
-            deviceCard = Section("Магнитола", null);
             devRow = new StatusRow("Магнитола");
+            deviceCard = Section("Магнитола", null);
             devices = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Font = Ui.F(10.5f), FlatStyle = FlatStyle.Flat, Visible = false };
+            Ui.DarkInput(devices);
             devices.SelectedIndexChanged += (s, e) => { UpdateAll(); RequestUnitInfo(); };
-            findUnit = Btn("Найти автоматически", Ui.IcSearch, Look.Primary, () => FindUnit());
-            byIp = Btn("Ввести IP…", Ui.IcPlug, Look.Secondary, () => ConnectByIp());
-            pairBtn = Btn("Сопряжение по коду", Ui.IcLink, Look.Ghost, () => Pair());
-            deviceCard.Controls.Add(devRow);
-            deviceCard.Controls.Add(devices);
-            deviceCard.Controls.Add(Row(findUnit, byIp, pairBtn));
             unitText = new Txt("", Ui.F(9.5f), Ui.Muted);
+            deviceCard.Controls.Add(devices);
             deviceCard.Controls.Add(unitText);
             page.Controls.Add(deviceCard);
-            var tips = Section("Если не находится", null).Tint(Ui.WarnSoft, Ui.WarnEdge);
-            tips.Controls.Add(Steps(
+            page.Controls.Add(new Fold("Если магнитола не находится").Add(Steps(
                 "Проверьте, что магнитола и компьютер в одной сети (шаг 2).",
-                "Включите отладку в «ADB по воздуху». После первого подключения ADB постоянный, после перезагрузки включать заново не нужно.",
+                "Включите отладку в «ADB по воздуху». После первого подключения ADB постоянный.",
                 "Разрешите adb.exe в антивирусе и брандмауэре.",
-                "Нажмите «Ввести IP…» и введите IP магнитолы: Настройки → Wi-Fi → ваша сеть → сведения."));
-            page.Controls.Add(tips);
+                "Нажмите «Ввести IP…»: IP магнитолы в Настройки → Wi-Fi → ваша сеть → сведения."), Row(pairBtn)));
             return page;
         }
 
         Stack BuildSetup() {
             var page = NewPage();
+            heroSetup = new Hero(Ui.IcCar).Add(Btn("Сменить", Ui.IcPlug, Look.Secondary, () => Go(5)));
+            page.Controls.Add(heroSetup);
             deviceLine = new StatusRow("Магнитола");
-            deviceLine.WithAction(Btn("Сменить", Ui.IcPlug, Look.Ghost, () => Go(5)));
-            var dc = new Card(); dc.Controls.Add(deviceLine);
-            page.Controls.Add(dc);
 
-            var xml = Section("1. Отключить xml_check", "Выполните первым, до RuStore и APK. Иначе заводской xml_check после перезагрузки сотрёт установленные приложения и настройки. Оригинал сохраняется как xml_check.orig.");
-            xmlRow = new StatusRow("xml_check");
-            xmlBtn = Btn("Отключить xml_check", Ui.IcShield, Look.Primary, () => DeviceOp("Отключаю xml_check", (exe, serial, say) => HeadUnit.FixXmlCheck(exe, serial, say), null));
-            xml.Controls.Add(xmlRow); xml.Controls.Add(Row(xmlBtn));
-            page.Controls.Add(xml);
-
-            var navi = Section("2. Кнопка NAV → Яндекс.Навигатор", "Вместо карт Amap ставится NaviBridge: кнопка NAV открывает Яндекс.Навигатор, без него — RuStore. Карты Amap отключаются (~11 ГБ). Магнитола один раз перезагрузится.");
-            naviRow = new StatusRow("Кнопка NAV");
-            naviBtn = Btn("Переназначить NAV", Ui.IcMap, Look.Primary, () => DeviceOp("Ставлю NaviBridge", (exe, serial, say) => HeadUnit.InstallNavi(exe, serial, say),
+            xmlBtn = Btn("Отключить", Ui.IcShield, Look.Primary, () => DeviceOp("Отключаю xml_check", (exe, serial, say) => HeadUnit.FixXmlCheck(exe, serial, say), null));
+            naviBtn = Btn("Переназначить", Ui.IcMap, Look.Primary, () => DeviceOp("Ставлю NaviBridge", (exe, serial, say) => HeadUnit.InstallNavi(exe, serial, say),
                 "Кнопка NAV будет открывать Яндекс.Навигатор. Карты Amap отключатся, магнитола один раз перезагрузится (1–3 минуты). Продолжить?"));
-            navi.Controls.Add(naviRow); navi.Controls.Add(Row(naviBtn));
-            page.Controls.Add(navi);
-
-            var amap = Section("3. Освободить место (без NaviBridge)", "Только если NAV не переназначаете. Очищает данные и карты Amap (~11 ГБ). Вернуть приложение: «Вернуть Amap», карты скачаются заново.");
-            amapRow = new StatusRow("Свободное место");
-            amapBtn = Btn("Удалить карты Amap", Ui.IcDelete, Look.Secondary, () => DeviceOp("Удаляю карты Amap", (exe, serial, say) => HeadUnit.DeleteAmapMaps(exe, serial, say),
+            amapBtn = Btn("Удалить карты", Ui.IcDelete, Look.Secondary, () => DeviceOp("Удаляю карты Amap", (exe, serial, say) => HeadUnit.DeleteAmapMaps(exe, serial, say),
                 "Очистить данные и карты Amap (~11 ГБ)? Штатное приложение отключится для пользователя."));
-            amapBack = Btn("Вернуть Amap", Ui.IcGlobe, Look.Ghost, () => DeviceOp("Возвращаю Amap", (exe, serial, say) => HeadUnit.RestoreAmap(exe, serial, say), null));
-            amap.Controls.Add(amapRow); amap.Controls.Add(Row(amapBtn, amapBack));
-            page.Controls.Add(amap);
-
-            var apk = Section("4. Установить APK", "Нажмите «Выбрать APK…» или перетащите файлы .apk в окно мастера. Можно несколько сразу.");
-            apkRow = new StatusRow("Установка APK");
+            amapBack = Btn("Вернуть", Ui.IcRefresh, Look.Ghost, () => DeviceOp("Возвращаю Amap", (exe, serial, say) => HeadUnit.RestoreAmap(exe, serial, say), null));
             apkBtn = Btn("Выбрать APK…", Ui.IcApp, Look.Primary, () => PickApks());
-            apk.Controls.Add(apkRow); apk.Controls.Add(Row(apkBtn));
-            page.Controls.Add(apk);
-
-            var apps = Section("5. Китайские приложения", "Отмеченные приложения отключаются, но остаются в прошивке. Перезагрузка не нужна.");
-            appsRow = new StatusRow("Китайские приложения");
-            appsList = new Stack(8);
-            appsOff = Btn("Отключить выбранные", Ui.IcDelete, Look.Primary, () => RemoveStock());
-            appsBack = Btn("Вернуть все", Ui.IcRefresh, Look.Secondary, () => DeviceOp("Возвращаю штатные приложения", (exe, serial, say) => Cleanup.RestoreAll(exe, serial, say), null));
-            appsScan = Btn("Обновить список", Ui.IcSearch, Look.Ghost, () => { ScanUnit(true); });
-            apps.Controls.Add(appsRow); apps.Controls.Add(appsList); apps.Controls.Add(Row(appsOff, appsBack, appsScan));
-            page.Controls.Add(apps);
-
-            var lang = Section("6. Язык и время", "Часовой пояс и время берутся с этого компьютера.");
-            localeRow = new StatusRow("Язык и время");
-            ruBtn = Btn("Включить русский язык", Ui.IcFlag, Look.Primary, () => DeviceOp("Включаю русский язык", (exe, serial, say) => Cleanup.SetRussian(exe, serial, say),
+            appsOff = Btn("Выбрать…", Ui.IcDelete, Look.Primary, () => RemoveStock());
+            appsBack = Btn("Вернуть все", Ui.IcRefresh, Look.Ghost, () => DeviceOp("Возвращаю штатные приложения", (exe, serial, say) => Cleanup.RestoreAll(exe, serial, say), null));
+            appsScan = Btn("Обновить", Ui.IcSearch, Look.Ghost, () => { ScanUnit(true); });
+            ruBtn = Btn("Русский язык", Ui.IcFlag, Look.Primary, () => DeviceOp("Включаю русский язык", (exe, serial, say) => Cleanup.SetRussian(exe, serial, say),
                 "Системный язык станет русским, магнитола перезагрузится (1–3 минуты). Продолжить?"));
-            timeBtn = Btn("Поставить время", Ui.IcSync, Look.Secondary, () => DeviceOp("Ставлю время", (exe, serial, say) => Cleanup.SetTime(exe, serial, say), null));
-            lang.Controls.Add(localeRow); lang.Controls.Add(Row(ruBtn, timeBtn));
-            page.Controls.Add(lang);
+            timeBtn = Btn("Время", Ui.IcSync, Look.Secondary, () => DeviceOp("Ставлю время", (exe, serial, say) => Cleanup.SetTime(exe, serial, say), null));
+
+            tXml = new Tile(Ui.IcShield, "xml_check", "Без этого после перезагрузки установленные приложения стираются.", "ПЕРВЫМ ДЕЛОМ").Add(xmlBtn);
+            tNav = new Tile(Ui.IcMap, "Кнопка NAV", "NAV откроет Яндекс.Навигатор вместо карт Amap. Один раз перезагрузка.", "НАВИГАЦИЯ").Add(naviBtn);
+            tAmap = new Tile(Ui.IcDelete, "Карты Amap", "Освобождает ~11 ГБ, если NAV не переназначаете.", "МЕСТО").Add(amapBtn, amapBack);
+            tApk = new Tile(Ui.IcApp, "Установка APK", "Любые APK, можно несколько. Файлы можно перетащить в окно.", "ПРИЛОЖЕНИЯ").Add(apkBtn);
+            tApps = new Tile(Ui.IcCancel, "Китайские приложения", "Отключаются, но остаются в прошивке. Вернуть можно в любой момент.", "ОЧИСТКА").Add(appsOff, appsBack);
+            tLang = new Tile(Ui.IcGlobe, "Язык и время", "Русский язык, часовой пояс и время как на компьютере.", "СИСТЕМА").Add(ruBtn, timeBtn);
+            xmlRow = tXml.Status; naviRow = tNav.Status; amapRow = tAmap.Status; apkRow = tApk.Status; appsRow = tApps.Status; localeRow = tLang.Status;
+            var grid = new Grid(14);
+            grid.Controls.AddRange(new Control[] { tXml, tNav, tAmap, tApk, tApps, tLang });
+            page.Controls.Add(grid);
             return page;
         }
 
         Stack BuildDone() {
             var page = NewPage();
+            stopAll = Btn("Остановить магазин", Ui.IcStop, Look.Primary, () => StopStore());
+            reportBtn = Btn("Сохранить отчёт", Ui.IcSave, Look.Secondary, () => SaveReport());
+            heroDone = new Hero(Ui.IcFlag).Add(stopAll, reportBtn);
+            page.Controls.Add(heroDone);
             var sum = Section("Итог", null);
             summary = titles.Take(7).Select(t => new StatusRow(t)).ToArray();
             sum.Controls.AddRange(summary);
             page.Controls.Add(sum);
-            var act = Section("Завершение", "Магазин нужен только для установки из магазина магнитолы. После подключения ADB его можно остановить.");
-            act.Controls.Add(Row(
-                Btn("Остановить магазин и вернуть настройки Windows", Ui.IcStop, Look.Secondary, () => StopStore()),
-                Btn("Сохранить отчёт", Ui.IcSave, Look.Secondary, () => SaveReport()),
-                Btn("Открыть журналы", Ui.IcFolder, Look.Ghost, () => Open(Journal.Folder))));
-            page.Controls.Add(act);
-            var notes = Section("Запомнить", null);
-            notes.Controls.Add(Steps(
-                "Магазин работает, пока открыто окно мастера.",
-                "Через роутер: после работы верните DNS роутера на автоматический. Иначе без запущенного мастера у магнитолы не будет интернета.",
-                "ADB на магнитоле постоянный: после перезагрузки включать заново не нужно.",
-                "Оригиналы сохраняются (.orig, .bak). Штатные приложения отключаются, а не удаляются."));
-            page.Controls.Add(notes);
             var thanks = Section("Поддержать автора", "Донат на любую сумму — на кошелёк ниже.");
             var wallet = new Field("USDT TRC20 (TRON)");
             wallet.Value = DonateDialog.Wallet;
             thanks.Controls.Add(wallet);
-            thanks.Controls.Add(new Txt("Только сеть TRON (TRC20). Монеты из другой сети потеряются.", Ui.F(9.5f), Ui.Muted));
+            thanks.Controls.Add(new Txt("Только сеть TRON (TRC20). Монеты из другой сети потеряются.", Ui.F(9.5f), Ui.Faint));
             page.Controls.Add(thanks);
+            page.Controls.Add(new Fold("Что важно помнить").Add(Steps(
+                "Магазин работает, пока открыто окно мастера.",
+                "Через роутер: после работы верните DNS роутера на автоматический.",
+                "ADB на магнитоле постоянный: после перезагрузки включать заново не нужно.",
+                "Оригиналы сохраняются (.orig, .bak). Штатные приложения отключаются, а не удаляются."),
+                Row(Btn("Открыть журналы", Ui.IcFolder, Look.Ghost, () => Open(Journal.Folder)))));
             return page;
         }
 
@@ -609,7 +599,6 @@ namespace Qashqai {
                 await Task.Run(() => { found = Cleanup.Scan(adb, serial); loc = Cleanup.Locale(adb, serial); });
                 if (closed) return;
                 stock = found; locale = loc; scannedSerial = serial;
-                FillStock();
             } catch (Exception e) {
                 appsRow.Set(State.Bad, "Список не получен", e.GetBaseException().Message);
             } finally {
@@ -617,28 +606,15 @@ namespace Qashqai {
                 if (!closed) UpdateAll();
             }
         }
-        void FillStock() {
-            appsList.SuspendLayout();
-            foreach (Control c in appsList.Controls.Cast<Control>().ToArray()) c.Dispose();
-            appsList.Controls.Clear();
-            if (stock != null) {
-                foreach (var app in stock.Where(a => a.Installed)) {
-                    var tick = new Tick(app.Title, app.Note) { Checked = !app.Caution, Caution = app.Caution, Tag = app };
-                    tick.Changed += () => UpdateAll();
-                    appsList.Controls.Add(tick);
-                }
-            }
-            appsList.ResumeLayout();
-            if (pages[step].Visible) FitPage();
-        }
-        List<StockApp> CheckedStock() {
-            return appsList.Controls.OfType<Tick>().Where(t => t.Checked).Select(t => (StockApp)t.Tag).ToList();
-        }
         async Task RemoveStock() {
-            var chosen = CheckedStock();
-            if (chosen.Count == 0) { Say(State.Warn, "Отметьте приложения, которые нужно отключить."); return; }
-            await DeviceOp("Отключаю китайские приложения", (exe, serial, say) => Cleanup.Remove(exe, serial, chosen, say),
-                "Отключить: " + String.Join(", ", chosen.Select(a => a.Title).ToArray()) + "?\n\nВернуть можно кнопкой «Вернуть все».");
+            if (stock == null) { Say(State.Warn, "Список приложений ещё не получен."); return; }
+            List<StockApp> chosen;
+            using (var d = new AppsDialog(stock.Where(a => a.Installed).ToList())) {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                chosen = d.Chosen;
+            }
+            if (chosen.Count == 0) return;
+            await DeviceOp("Отключаю китайские приложения", (exe, serial, say) => Cleanup.Remove(exe, serial, chosen, say), null);
         }
 
         async Task RefreshAsync() {
@@ -881,14 +857,13 @@ namespace Qashqai {
             }
             foreach (var b in new[] { findUnit, byIp, pairBtn }) b.Enabled = !busy && snap.Adb != null;
             bool scanned = info && stock != null && scannedSerial == sel.Serial;
-            foreach (var tick in appsList.Controls.OfType<Tick>()) tick.Enabled = ready && !busy;
             if (!ready) { appsRow.Set(State.Wait, "Нет подключения", null); localeRow.Set(State.Wait, "Нет подключения", null); }
             else if (scanning) { }
             else if (!scanned) { appsRow.Set(State.Wait, "Список ещё не получен", "Нажмите «Обновить список»."); localeRow.Set(State.Wait, "Нет данных", null); }
             else {
-                int on = stock.Count(a => a.Installed), off = stock.Count(a => a.Removed), picked = CheckedStock().Count;
+                int on = stock.Count(a => a.Installed), off = stock.Count(a => a.Removed);
                 if (on == 0) appsRow.Set(State.Ok, off > 0 ? "Китайские приложения отключены: " + off : "Китайских приложений нет", off > 0 ? "Вернуть: «Вернуть все»." : null);
-                else appsRow.Set(State.Info, "На магнитоле: " + on + (off > 0 ? " · отключено: " + off : ""), picked > 0 ? "Отмечено: " + picked + ". Жёлтым — то, что лучше оставить." : "Отметьте, что отключить.");
+                else appsRow.Set(State.Warn, "Найдено: " + on + (off > 0 ? " · отключено: " + off : ""), String.Join(", ", stock.Where(a => a.Installed).Select(a => a.Title).Take(6).ToArray()) + (on > 6 ? "…" : ""));
                 if (locale != null) {
                     bool ru = locale.Russian;
                     string zone = Cleanup.IanaZone();
@@ -897,7 +872,7 @@ namespace Qashqai {
                         "Часовой пояс: " + (locale.TimeZone == "" ? "?" : locale.TimeZone) + (timeOk ? ", автосинхронизация включена." : ". На компьютере: " + zone + "."));
                 }
             }
-            appsOff.Enabled = appsOff.Enabled && scanned && CheckedStock().Count > 0;
+            appsOff.Enabled = appsOff.Enabled && scanned && stock.Any(a => a.Installed);
             appsBack.Enabled = appsBack.Enabled && scanned && stock.Any(a => a.Removed);
             ruBtn.Visible = !(scanned && locale != null && locale.Russian);
 
@@ -916,6 +891,7 @@ namespace Qashqai {
             marks[7] = State.None; notes[7] = "";
             if (direct) for (int i = 1; i <= 4; i++) { if (marks[i] != State.Ok) { marks[i] = State.None; notes[i] = "не нужно"; } }
             for (int i = 0; i < 8; i++) { nav.Items[i].Mark = marks[i]; nav.Items[i].Note = notes[i]; nav.Items[i].Locked = Blocker(i) != null; }
+            Heroes(marks, notes);
             for (int i = 0; i < 7; i++) summary[i].Set(marks[i] == State.Ok ? State.Ok : marks[i] == State.Warn || marks[i] == State.Bad ? State.Warn : State.Wait, titles[i], notes[i]);
             nav.Footer = StoreRunning ? "Магазин работает" : "Магазин остановлен";
             nav.FooterNote = StoreRunning ? "не закрывайте мастер, пока ставите из магазина" : (ready ? "магнитола подключена по ADB" : "запускается на шаге 4");
@@ -933,6 +909,90 @@ namespace Qashqai {
             next.Invalidate();
             LayoutBar();
             if (pages[step] != null && pages[step].Visible) FitPage();
+        }
+
+        void Heroes(State[] marks, string[] notes) {
+            Mode mode = Settings.Mode;
+            bool hotspot = mode == Mode.Hotspot;
+            string pc = PcAddress();
+            var hot = snap.Hot;
+            if (hotspot) {
+                if (hot == null) heroNet.Set(State.Busy, "Проверяю хот-спот…", null);
+                else if (hot.On) heroNet.Set(hot.Clients > 0 ? State.Ok : State.Info, "Хот-спот включён", hot.Clients > 0 ? "Подключено устройств: " + hot.Clients + "." : "Подключите магнитолу к сети «" + hot.Ssid + "».",
+                    new Chip(State.Ok, "Адрес " + (hot.Address ?? "…")), new Chip(hot.Clients > 0 ? State.Ok : State.Wait, "Устройств: " + hot.Clients));
+                else if (!hot.Capable) heroNet.Set(State.Bad, "Хот-спот недоступен", hot.Problem);
+                else heroNet.Set(State.Warn, "Хот-спот выключен", "Нажмите «Включить хот-спот».");
+                hotOn.Visible = hot == null || !hot.On; hotSettings.Visible = true;
+            } else {
+                hotOn.Visible = false; hotSettings.Visible = false;
+                var lan = pc == null ? null : snap.Lan.FirstOrDefault(l => l.Address == pc);
+                if (lan != null) heroNet.Set(State.Ok, "Компьютер в сети", "Подключите магнитолу к Wi-Fi того же роутера.",
+                    new Chip(State.Ok, "IP " + pc), new Chip(State.Ok, lan.Name), new Chip(lan.Gateway != null ? State.Ok : State.Warn, lan.Gateway != null ? "Роутер " + lan.Gateway : "Нет шлюза"));
+                else heroNet.Set(State.Bad, "Компьютер не подключён к сети", "Подключите его к роутеру кабелем или по Wi-Fi.");
+            }
+
+            var drive = drives.SelectedItem as Usb.Drive;
+            writeUsb.Visible = !Settings.CertsDone;
+            if (Settings.CertsDone) heroCert.Set(State.Ok, "Сертификаты установлены", "Повторять не нужно. Нажмите «Снять отметку», если ставите на другую магнитолу.");
+            else if (drive == null) heroCert.Set(State.Wait, "Вставьте флешку в компьютер", "FAT32, до 32 ГБ. Мастер увидит её сам.");
+            else if (!String.Equals(drive.Format, "FAT32", StringComparison.OrdinalIgnoreCase)) heroCert.Set(State.Warn, "Флешка не в FAT32", drive + ". Отформатируйте её в FAT32.");
+            else if (Usb.Written(drive.Root)) heroCert.Set(State.Info, "Сертификаты на флешке", "Вставьте флешку в магнитолу, подтвердите установку и нажмите «Сертификаты установлены».");
+            else heroCert.Set(State.Info, "Флешка готова: " + drive.Root, "Нажмите «Записать на флешку».");
+
+            var vpn = snap.Lan.Where(l => l.Vpn).Select(l => l.Name).Distinct().ToArray();
+            var storeChips = new List<Chip>();
+            if (StoreRunning) {
+                storeChips.Add(new Chip(State.Ok, "DNS · запросов " + dns.Hits));
+                storeChips.Add(new Chip(State.Ok, "HTTP · " + server.Requests));
+                storeChips.Add(new Chip(server.Https ? State.Ok : State.Warn, server.Https ? "HTTPS" : "HTTPS не запущен"));
+                var apps = server.Apps();
+                storeChips.Add(new Chip(apps.All(a => a.Present) && apps.Count > 0 ? State.Ok : State.Warn, "Каталог: " + apps.Count));
+            } else if (snap.Port53.Count > 0) storeChips.Add(new Chip(State.Warn, "Порт 53 занят"));
+            if (vpn.Length > 0) storeChips.Add(new Chip(State.Warn, "VPN: " + String.Join(", ", vpn)));
+            if (StoreRunning) heroStore.Set(State.Ok, "Магазин работает", "Не закрывайте мастер, пока ставите приложения из магазина магнитолы.", storeChips.ToArray());
+            else if (busy && server == null) heroStore.Set(State.Busy, "Магазин запускается…", null, storeChips.ToArray());
+            else if (!Hotspot.IsAdmin()) heroStore.Set(State.Bad, "Нет прав администратора", "Закройте мастер, запустите EXE заново и подтвердите запрос Windows.", storeChips.ToArray());
+            else heroStore.Set(State.Wait, "Магазин остановлен", "Нажмите «Запустить магазин».", storeChips.ToArray());
+
+            int pct = downloadName != null && downloadTotal > 0 ? (int)(downloadSent * 100 / downloadTotal) : -1;
+            var unitChips = new[] {
+                new Chip(UnitSeen ? State.Ok : State.Wait, UnitSeen ? "Обращений: " + (externalDns + (server == null ? 0 : server.Requests)) : "Обращений нет"),
+                new Chip(listReceived ? State.Ok : State.Wait, listReceived ? "Витрина загружена" : "Витрина"),
+                new Chip(pct >= 100 ? State.Ok : pct >= 0 ? State.Busy : State.Wait, pct >= 0 ? downloadName + " · " + pct + " %" : "Скачиваний нет") };
+            toStore.Visible = !StoreRunning;
+            if (AdbEnablerDownloaded) heroUnit.Set(State.Ok, "«ADB по воздуху» скачан", "Откройте его на магнитоле, включите отладку и переходите к подключению ADB.", unitChips);
+            else if (pct >= 0 && pct < 100) heroUnit.Set(State.Busy, "Магнитола скачивает " + downloadName, pct + " %", unitChips);
+            else if (listReceived) heroUnit.Set(State.Info, "Витрина загружена", "Установите «ADB по воздуху» из магазина магнитолы.", unitChips);
+            else if (UnitSeen) heroUnit.Set(State.Info, "Магнитола на связи", "Откройте «Магазин приложений» на магнитоле.", unitChips);
+            else if (StoreRunning) heroUnit.Set(State.Wait, "Ждём магнитолу", "Перезапустите Wi-Fi на магнитоле и откройте «Магазин приложений».", unitChips);
+            else heroUnit.Set(State.Warn, "Магазин на ПК не запущен", "Запустите его на шаге «Магазин на ПК».", unitChips);
+            feedCard.Visible = feed.Count > 0;
+
+            var sel = Selected;
+            bool ready = UnitReady;
+            bool info = ready && unit != null && unitSerial == sel.Serial;
+            var adbChips = new List<Chip>();
+            if (info) {
+                adbChips.Add(new Chip(State.Ok, "Android " + unit.Android));
+                if (unit.Ip != "") adbChips.Add(new Chip(State.Ok, "IP " + unit.Ip));
+                adbChips.Add(new Chip(unit.Root ? State.Ok : State.Warn, unit.Root ? "root" : "без root"));
+                adbChips.Add(new Chip(State.Ok, "Свободно " + unit.Free));
+            }
+            if (snap.Adb == null) heroAdb.Set(State.Bad, "ADB не найден", "Встроенный adb.exe не запустился. Разрешите его в антивирусе.");
+            else if (snap.AdbError != null) heroAdb.Set(State.Bad, "ADB не отвечает", snap.AdbError);
+            else if (ready) heroAdb.Set(State.Ok, "Подключено: " + (sel.Model ?? "магнитола"), sel.Serial, adbChips.ToArray());
+            else if (sel != null && sel.State == "unauthorized") heroAdb.Set(State.Warn, "Подтвердите отладку на экране магнитолы", sel.Serial);
+            else if (busy) heroAdb.Set(State.Busy, "Ищу магнитолу…", "Это занимает до минуты.");
+            else heroAdb.Set(State.Wait, "Магнитола не подключена", "Нажмите «Найти автоматически». В «ADB по воздуху» должна быть включена отладка.");
+            deviceCard.Visible = devices.Visible;
+            if (ready) heroSetup.Set(State.Ok, (sel.Model ?? "Магнитола") + " подключена", sel.Serial, adbChips.ToArray());
+            else heroSetup.Set(State.Warn, "Магнитола не подключена", "Подключитесь на шаге «Подключение ADB».");
+            foreach (var t in new[] { tXml, tNav, tAmap, tApk, tApps, tLang }) t.Invalidate();
+
+            int doneCount = marks.Take(7).Count(m => m == State.Ok);
+            stopAll.Visible = StoreRunning;
+            if (marks[6] == State.Ok) heroDone.Set(State.Ok, "Магнитола настроена", StoreRunning ? "Остановите магазин, если он больше не нужен." : "Можно закрывать мастер.");
+            else heroDone.Set(State.Info, "Выполнено шагов: " + doneCount + " из 7", "Незавершённые шаги отмечены в итоге ниже.");
         }
 
         void Say(State state, string text) {
