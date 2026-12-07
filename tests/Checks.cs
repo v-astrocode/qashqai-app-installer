@@ -76,6 +76,41 @@ namespace Qashqai {
             } finally { Directory.Delete(temp); }
             TestSockets(IPAddress.Loopback);
             if (Socket.OSSupportsIPv6) TestSockets(IPAddress.IPv6Loopback);
+            // Встроенная DNS-подмена мастера (порт 53 в работе, здесь — свободный порт).
+            int dnsPort;
+            using (var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0))) dnsPort = ((IPEndPoint)probe.Client.LocalEndPoint).Port;
+            using (var redirect = new DnsRedirect(dnsPort, new IPEndPoint(IPAddress.Loopback, 9))) {
+                redirect.Target = "192.168.137.99";
+                redirect.Start();
+                Check(redirect.Ask("nvitapp.venucia.com", "127.0.0.1") == "192.168.137.99", "DNS redirects store domains to target");
+                Check(DnsRedirect.Matches("pkiapp.dongfeng-nissan.com.cn") && DnsRedirect.Matches("venucia.com") && !DnsRedirect.Matches("example.com"), "store domain suffixes only");
+                int questionEnd;
+                byte[] query = DnsRedirect.BuildQuery(7, "a.b.example", 1);
+                Check(DnsRedirect.ReadName(query, 12, out questionEnd) == "a.b.example" && query.Length == questionEnd + 4, "DNS query build and name parse");
+                using (var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)) {
+                    socket.ReceiveTimeout = 4000;
+                    socket.SendTo(DnsRedirect.BuildQuery(0x0901, "example.com", 1), new IPEndPoint(IPAddress.Loopback, dnsPort));
+                    byte[] buffer = new byte[512];
+                    int size = socket.Receive(buffer);
+                    Check(size >= 12 && (buffer[2] & 0x80) != 0 && (buffer[3] & 0x0F) == 2, "SERVFAIL when upstream is unreachable");
+                }
+                using (var client = new TcpClient()) {
+                    client.Connect(IPAddress.Loopback, dnsPort);
+                    byte[] framed = DnsRedirect.BuildQuery(0x0902, "nvitapp.venucia.com", 1);
+                    byte[] packet = new byte[framed.Length + 2];
+                    packet[0] = (byte)(framed.Length >> 8); packet[1] = (byte)framed.Length;
+                    Array.Copy(framed, 0, packet, 2, framed.Length);
+                    NetworkStream stream = client.GetStream();
+                    stream.Write(packet, 0, packet.Length);
+                    byte[] prefix = new byte[2];
+                    int read = 0;
+                    while (read < 2) { int part = stream.Read(prefix, read, 2 - read); if (part <= 0) break; read += part; }
+                    byte[] answer = new byte[prefix[0] * 256 + prefix[1]];
+                    read = 0;
+                    while (read < answer.Length) { int part = stream.Read(answer, read, answer.Length - read); if (part <= 0) break; read += part; }
+                    Check(DnsRedirect.ParseA(answer, answer.Length) == "192.168.137.99", "DNS over TCP redirects too");
+                }
+            }
             string report = Network.Report();
             Check(report.Contains("IPv4") && report.Contains("UDP IPv4") && report.Contains("TCP IPv6"),"live Windows network report");
             Check(Network.RouteTo(IPAddress.Loopback) == "", "loopback excluded from device routing");

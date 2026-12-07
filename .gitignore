@@ -1,0 +1,10 @@
+# служебные файлы мастера
+last_ip.txt
+qashqai-network.txt
+network.txt
+
+# сборка NaviBridge: инструмент и ключ подписи не публикуются
+navibridge/apktool.jar
+navibridge/release.jks
+navibridge/dist/
+navibridge/build/

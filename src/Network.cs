@@ -97,6 +97,31 @@ namespace Qashqai {
             return manager.TetheringOperationalState == TetheringOperationalState.On ?
                 "Windows включила хот-спот." : "Windows приняла запрос. Ожидается подтверждение состояния.";
         }
+        public static string StopHotspot() {
+            var profile = NetworkInformation.GetInternetConnectionProfile();
+            if (profile == null) return "Windows не выбрала исходящее подключение.";
+            var manager = NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
+            if (manager.TetheringOperationalState == TetheringOperationalState.Off) return "Хот-спот уже выключен.";
+            if (manager.TetheringOperationalState == TetheringOperationalState.InTransition) return "Windows уже переключает хот-спот.";
+            using (var timeout = new CancellationTokenSource(20000)) {
+                var res = manager.StopTetheringAsync().AsTask(timeout.Token).GetAwaiter().GetResult();
+                if (res.Status != TetheringOperationStatus.Success)
+                    throw new InvalidOperationException(Explain(res.Status.ToString()) + ". " + res.AdditionalErrorMessage);
+            }
+            return "Хот-спот выключен.";
+        }
+        // IPv4 виртуального адаптера раздачи, когда хот-спот включён.
+        public static string HotspotIPv4() {
+            try {
+                var addresses = NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(n => n.OperationalStatus == OperationalStatus.Up && WirelessDirect(n))
+                    .SelectMany(n => n.GetIPProperties().UnicastAddresses.Select(a => a.Address).Where(Usable))
+                    .Select(a => a.ToString()).Distinct().ToArray();
+                if (addresses.Length == 0) return null;
+                return addresses.FirstOrDefault(a => a.StartsWith("192.168.137.")) ??
+                    addresses.FirstOrDefault(a => a.StartsWith("192.168.43.")) ?? addresses[0];
+            } catch (Exception) { return null; }
+        }
         public static string Report() {
             var lines = new List<string> { "1. Сеть компьютера" };
             NetworkInterface[] nics = new NetworkInterface[0];
@@ -167,7 +192,10 @@ namespace Qashqai {
                     else lines.AddRange(sockets.Select(s => label + "  ·  " + s));
                 } catch (Exception e) { lines.Add(label + "  ·  проверить не удалось: " + FactError(e)); }
             }
-            lines.Add("Для установки через разрешённый ADB освобождать порт 53 не требуется.");
+            int proxy = Hotspot.DnsProxyEnabled();
+            lines.Add(proxy < 0 ? "DNS-прокси SharedAccess: состояние неизвестно." :
+                "DNS-прокси SharedAccess (EnableDnsProxy): " + (proxy == 1 ? "включён — при работающем хот-споте занимает порт 53." : "выключен — порт 53 свободен."));
+            lines.Add("Для установки через разрешённый ADB освобождать порт 53 не требуется. Кнопка «Исправить порт 53 автоматически» всё делает сама.");
             return String.Join(Environment.NewLine, lines);
         }
 
