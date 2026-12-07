@@ -26,7 +26,6 @@ namespace Qashqai {
             string root = AppDomain.CurrentDomain.BaseDirectory;
             yield return Path.Combine(Settings.Folder, "last_ip.txt");
             yield return Path.Combine(root, "last_ip.txt");
-            yield return Path.Combine(root, "..", "04_ADB_и_установка_любых_APK", "last_ip.txt");
         }
         public static string LastIp() {
             foreach (string path in IpFiles()) {
@@ -137,6 +136,25 @@ namespace Qashqai {
             return info;
         }
 
+        public static bool DnsRedirected(string adb, string serial, string pc) {
+            return Sh(adb, serial, 10, "iptables -t nat -S QDNS 2>/dev/null").Contains(pc + ":53");
+        }
+        public static string RedirectDns(string adb, string serial, string pc, Action<string> log) {
+            EnsureRoot(adb, serial, log);
+            string script = "iptables -t nat -N QDNS 2>/dev/null; iptables -t nat -F QDNS; " +
+                "iptables -t nat -A QDNS -d " + pc + " -j RETURN; " +
+                "iptables -t nat -A QDNS -p udp --dport 53 -j DNAT --to-destination " + pc + ":53; " +
+                "iptables -t nat -A QDNS -p tcp --dport 53 -j DNAT --to-destination " + pc + ":53; " +
+                "iptables -t nat -C OUTPUT -j QDNS 2>/dev/null || iptables -t nat -I OUTPUT -j QDNS; " +
+                "iptables -t nat -S QDNS";
+            string output = Sh(adb, serial, 20, script);
+            if (!output.Contains(pc + ":53")) throw new IOException("Магнитола не приняла правило DNS: " + output.Trim());
+            return "DNS магнитолы перенаправлен на " + pc + ". На магнитоле откройте магазин.";
+        }
+        public static void ClearDns(string adb, string serial) {
+            Sh(adb, serial, 10, "while iptables -t nat -D OUTPUT -j QDNS 2>/dev/null; do :; done; iptables -t nat -F QDNS 2>/dev/null; iptables -t nat -X QDNS 2>/dev/null; true");
+        }
+
         static string EnsureRoot(string adb, string serial, Action<string> log) {
             string id = Sh(adb, serial, 8, "id");
             if (id.Contains("uid=0")) return id;
@@ -157,6 +175,13 @@ namespace Qashqai {
             return parts.Length >= 4 ? parts[3] : "?";
         }
 
+        public static string RestoreAmap(string adb, string serial, Action<string> log) {
+            EnsureRoot(adb, serial, log);
+            Sh(adb, serial, 30, "pm enable com.autonavi.amapauto 2>&1; cmd package install-existing com.autonavi.amapauto 2>&1");
+            string version = Version(adb, serial, "com.autonavi.amapauto");
+            if (version == "") throw new InvalidOperationException("Amap не вернулся: в прошивке его нет.");
+            return "Amap возвращён (" + version + "). Карты он скачает заново при первом запуске.";
+        }
         public static string DeleteAmapMaps(string adb, string serial, Action<string> log) {
             string before = FreeSpace(adb, serial);
             if (log != null) log("Свободно на магнитоле: " + before);

@@ -81,7 +81,8 @@ namespace Qashqai {
             "Магазин работает, пока открыто окно мастера."
         };
         int step;
-        bool busy, refreshing, closed, userNavigated, firstRefresh = true, allowClose, autoStarted;
+        bool busy, refreshing, closed, userNavigated, firstRefresh = true, allowClose, autoStarted, pushingDns;
+        string dnsPushedSerial, dnsPushedPc;
         Snap snap = new Snap();
         StoreServer server;
         DnsRedirect dns;
@@ -97,12 +98,12 @@ namespace Qashqai {
 
         Choice chRouter, chHotspot;
         Stack routerBox, hotspotBox, routerDns, hotspotDns;
-        StatusRow lanRow, hotRow, hotClientsRow, usbRow, certRow, dnsRow, httpRow, httpsRow, catalogRow, proxyRow, folderRow, vpnRow,
+        StatusRow lanRow, hotRow, hotClientsRow, usbRow, certRow, dnsRow, httpRow, httpsRow, catalogRow, proxyRow, folderRow, vpnRow, unitDnsRow,
             seenRow, listRow, dlRow, toolsRow, devRow, xmlRow, naviRow, amapRow, apkRow, deviceLine;
         Field pcIp, ssid, pass, dnsIp;
         Txt feedText, unitText;
         ComboBox drives, devices;
-        UiButton hotOn, writeUsb, certDone, startStore, stopStore, findUnit, byIp, pairBtn, xmlBtn, naviBtn, amapBtn, apkBtn, restoreProxy;
+        UiButton hotOn, writeUsb, certDone, startStore, stopStore, findUnit, byIp, pairBtn, xmlBtn, naviBtn, amapBtn, amapBack, apkBtn, restoreProxy;
         Card toolsCard, proxyCard, deviceCard;
         StatusRow[] summary;
 
@@ -383,14 +384,19 @@ namespace Qashqai {
             page.Controls.Add(proxyCard);
 
             routerDns = new Stack(14);
-            var dnsCard = Section("Укажите магнитоле DNS = IP компьютера", "Иначе магнитола обратится к настоящему серверу и магазин будет пустым.");
-            dnsIp = new Field("DNS ДЛЯ МАГНИТОЛЫ");
+            var dnsCard = Section("DNS магнитолы", null);
+            unitDnsRow = new StatusRow("DNS магнитолы");
+            dnsCard.Controls.Add(unitDnsRow);
+            dnsCard.Controls.Add(new Txt("Первый раз, ADB на магнитоле ещё нет — один из двух способов:\n1) Ноутбук с Wi-Fi: шаг «Способ подключения» → «Ноутбук раздаёт Wi-Fi». DNS настраивать не нужно.\n2) Компьютер + роутер: DNS 1 на роутере = адрес ниже. Настраивается один раз, до подключения ADB.", Ui.Semi(10), Ui.Ink));
+            dnsIp = new Field("DNS 1 НА РОУТЕРЕ");
             dnsCard.Controls.Add(dnsIp);
             dnsCard.Controls.Add(Steps(
-                "На магнитоле: Настройки → Wi-Fi → ваша сеть → «Изменить» → «Настройки вручную (статический IP)» → DNS = этот адрес → сохранить.",
-                "Или на роутере, если в магнитоле нет ручного DNS: DHCP / LAN → DNS 1 = этот адрес, DNS 2 пусто → сохранить.",
-                "На магнитоле выключите и включите Wi-Fi."));
-            dnsCard.Controls.Add(new Txt("DNS 2 оставьте пустым. Адрес роутера или 8.8.8.8 вторым DNS не ставьте: магнитола обойдёт магазин.\nЗакрепите IP компьютера в роутере (резервирование DHCP): если IP сменится, магазин перестанет открываться.\nПосле работы верните DNS на автоматический.", Ui.F(9.5f), Ui.Warn));
+                "Откройте настройки роутера кнопкой ниже, войдите паролем администратора.",
+                "Найдите DNS в разделе «Интернет» (WAN), «LAN» или «DHCP». DNS вручную: DNS 1 = этот адрес, DNS 2 пусто. Сохраните.",
+                "На магнитоле выключите и включите Wi-Fi.",
+                "Когда мастер подключится к магнитоле по ADB, верните DNS роутера на автоматический. Дальше мастер перенаправляет DNS магнитолы сам."));
+            dnsCard.Controls.Add(Row(Btn("Открыть настройки роутера", Ui.IcGlobe, Look.Secondary, () => OpenRouter())));
+            dnsCard.Controls.Add(new Txt("Пока DNS роутера указывает на компьютер, интернет у всех устройств дома работает только при запущенном мастере.", Ui.F(9.5f), Ui.Warn));
             routerDns.Controls.Add(dnsCard);
             page.Controls.Add(routerDns);
 
@@ -400,6 +406,11 @@ namespace Qashqai {
             page.Controls.Add(hotspotDns);
             return page;
         }
+        void OpenRouter() {
+            var lan = snap.Lan.FirstOrDefault(l => l.Gateway != null && !l.Vpn);
+            Open("http://" + (lan == null ? "192.168.1.1" : lan.Gateway) + "/");
+        }
+
         Stack BuildStoreOnUnit() {
             var page = NewPage();
             var todo = Section("На магнитоле", null);
@@ -429,7 +440,7 @@ namespace Qashqai {
 
         Stack BuildAdb() {
             var page = NewPage();
-            toolsCard = Section("Нужен ADB (Android Platform-Tools)", "adb.exe не найден рядом с мастером, в Android SDK и в папках 04/07 комплекта. Нажмите «Скачать у Google», затем «Указать скачанный ZIP…».");
+            toolsCard = Section("Нужен ADB (Android Platform-Tools)", "Встроенный adb.exe не запустился: обычно его блокирует антивирус. Разрешите adb.exe в антивирусе или нажмите «Скачать у Google», затем «Указать скачанный ZIP…».");
             toolsCard.Tint(Ui.WarnSoft, Color.FromArgb(250, 222, 170));
             toolsRow = new StatusRow("ADB не найден");
             toolsCard.Controls.Add(toolsRow);
@@ -480,11 +491,12 @@ namespace Qashqai {
             navi.Controls.Add(naviRow); navi.Controls.Add(Row(naviBtn));
             page.Controls.Add(navi);
 
-            var amap = Section("3. Освободить место (без NaviBridge)", "Только если NAV не переназначаете. Очищает данные и карты Amap (~11 ГБ). Вернуть: пункт R в папке 05 комплекта.");
+            var amap = Section("3. Освободить место (без NaviBridge)", "Только если NAV не переназначаете. Очищает данные и карты Amap (~11 ГБ). Вернуть приложение: «Вернуть Amap», карты скачаются заново.");
             amapRow = new StatusRow("Свободное место");
             amapBtn = Btn("Удалить карты Amap", Ui.IcDelete, Look.Secondary, () => DeviceOp("Удаляю карты Amap", (exe, serial, say) => HeadUnit.DeleteAmapMaps(exe, serial, say),
                 "Очистить данные и карты Amap (~11 ГБ)? Штатное приложение отключится для пользователя."));
-            amap.Controls.Add(amapRow); amap.Controls.Add(Row(amapBtn));
+            amapBack = Btn("Вернуть Amap", Ui.IcGlobe, Look.Ghost, () => DeviceOp("Возвращаю Amap", (exe, serial, say) => HeadUnit.RestoreAmap(exe, serial, say), null));
+            amap.Controls.Add(amapRow); amap.Controls.Add(Row(amapBtn, amapBack));
             page.Controls.Add(amap);
 
             var apk = Section("4. Установить APK", "Нажмите «Выбрать APK…» или перетащите файлы .apk в окно мастера. Можно несколько сразу.");
@@ -528,6 +540,7 @@ namespace Qashqai {
                 snap = s;
                 RefreshDevices();
                 UpdateAll();
+                PushDns();
                 if (firstRefresh) {
                     firstRefresh = false;
                     if (Selected != null && Selected.Ready && step <= 1 && !userNavigated) Go(6);
@@ -574,6 +587,43 @@ namespace Qashqai {
                 if (closed) return;
                 if (Selected != null && Selected.Serial == serial) { unit = info; unitSerial = serial; UpdateAll(); }
             } catch (Exception e) { Journal.Write("Сведения о магнитоле: " + e.Message); }
+        }
+
+        string UnitIp(Target t) {
+            if (t.Serial.Contains(":")) return t.Serial.Substring(0, t.Serial.LastIndexOf(':'));
+            return unit != null && unitSerial == t.Serial && unit.Ip != "" ? unit.Ip : null;
+        }
+        async void PushDns() {
+            var t = Selected;
+            string adb = snap.Adb;
+            if (t == null || !t.Ready) { dnsPushedSerial = null; return; }
+            if (dns == null || server == null || adb == null || pushingDns || busy || closed || dnsPushedSerial == t.Serial) return;
+            string serial = t.Serial, ip = UnitIp(t);
+            pushingDns = true;
+            try {
+                string pc = null;
+                string result = await Task.Run(() => {
+                    IPAddress a;
+                    if (ip != null && IPAddress.TryParse(ip, out a)) pc = Network.LocalAddressFor(a);
+                    if (pc == null) pc = Network.PrimaryIPv4();
+                    if (HeadUnit.DnsRedirected(adb, serial, pc)) return null;
+                    return HeadUnit.RedirectDns(adb, serial, pc, AppendLog);
+                });
+                dnsPushedSerial = serial; dnsPushedPc = pc;
+                if (result != null && !closed) { AppendLog(result); Say(State.Ok, result); }
+            } catch (Exception e) {
+                AppendLog("DNS магнитолы через ADB: " + e.GetBaseException().Message);
+            } finally {
+                pushingDns = false;
+                if (!closed) UpdateAll();
+            }
+        }
+        void ClearUnitDns() {
+            var t = Selected;
+            string adb = snap.Adb, serial = dnsPushedSerial;
+            dnsPushedSerial = null; dnsPushedPc = null;
+            if (adb == null || serial == null) return;
+            try { HeadUnit.ClearDns(adb, serial); AppendLog("Правило DNS на магнитоле снято."); } catch (Exception) { }
         }
 
         string PcAddress() {
@@ -646,7 +696,7 @@ namespace Qashqai {
                 "VPN перехватывает DNS-запросы этого компьютера: проверка DNS с ПК не проходит. Магнитоле это обычно не мешает. Магнитола не обращается к магазину — выключите VPN.");
             bool builtIn = dir != null && Embedded.Root != null && dir.StartsWith(Embedded.Root, StringComparison.OrdinalIgnoreCase);
             if (dir == null) folderRow.Set(State.Bad, "Файлы магазина не найдены", "Встроенные файлы не распаковались. Подробности в журнале.");
-            else folderRow.Set(State.Ok, builtIn ? "Файлы магазина: встроенные" : "Файлы магазина: папка комплекта", dir);
+            else folderRow.Set(State.Ok, builtIn ? "Файлы магазина: встроенные" : "Файлы магазина: папка server рядом с EXE", dir);
             folderRow.Visible = dir == null;
             if (dns != null) dnsRow.Set(State.Ok, "DNS-подмена работает (порт 53)", "Домены магазина → этот компьютер. Остальное → обычный DNS. Запросов магазина: " + dns.Hits + ".");
             else if (snap.Port53.Count > 0) dnsRow.Set(State.Warn, "Порт 53 занят", String.Join("; ", snap.Port53.ToArray()) + ". Мастер освободит его при запуске.");
@@ -668,6 +718,16 @@ namespace Qashqai {
                 "Если магазин больше не нужен, нажмите «Вернуть». Иначе устройства хот-спота останутся без DNS.");
             routerDns.Visible = !hotspot; hotspotDns.Visible = hotspot;
             dnsIp.Value = pc;
+            var selUnit = Selected;
+            bool unitOk = selUnit != null && selUnit.Ready && snap.Adb != null;
+            if (StoreRunning && unitOk && dnsPushedSerial == selUnit.Serial)
+                unitDnsRow.Set(State.Ok, "DNS магнитолы перенаправлен через ADB → " + dnsPushedPc, "Роутер и магнитолу настраивать не нужно. После перезагрузки магнитолы мастер повторит сам.");
+            else if (unitOk && StoreRunning)
+                unitDnsRow.Set(State.Busy, "Перенаправляю DNS магнитолы через ADB…", null);
+            else if (unitOk)
+                unitDnsRow.Set(State.Wait, "Магнитола подключена по ADB", "После запуска магазина мастер перенаправит её DNS сам.");
+            else
+                unitDnsRow.Set(State.Info, "Магнитола с «ADB по воздуху» — DNS перенаправится сам", "Мастер подключится к ней по ADB и поставит правило DNS. Роутер не нужен.");
 
             if (UnitSeen) {
                 var last = seenClients.OrderByDescending(kv => kv.Value).First();
@@ -704,7 +764,7 @@ namespace Qashqai {
             xmlBtn.Visible = !(info && unit.XmlFixed);
 
             foreach (var c in actions) {
-                bool deviceAction = c == xmlBtn || c == naviBtn || c == amapBtn || c == apkBtn;
+                bool deviceAction = c == xmlBtn || c == naviBtn || c == amapBtn || c == amapBack || c == apkBtn;
                 c.Enabled = !busy && (!deviceAction || ready);
             }
             foreach (var b in new[] { findUnit, byIp, pairBtn }) b.Enabled = !busy && snap.Adb != null;
@@ -800,7 +860,7 @@ namespace Qashqai {
                         try { say(Network.StartHotspot()); } catch (Exception e) { say("Хот-спот: " + e.GetBaseException().Message + " Включите его на шаге 2."); }
                     }
                     foreach (string row in SafeOwners(80).Concat(SafeOwners(443)).Where(r => r.IndexOf("python", StringComparison.OrdinalIgnoreCase) >= 0).Distinct().ToList()) {
-                        say("Порт занят старым сервером Python из комплекта, закрываю: " + row);
+                        say("Порт занят старым сервером на Python, закрываю: " + row);
                         KillPid(row);
                     }
                     newServer = new StoreServer(dir);
@@ -824,7 +884,7 @@ namespace Qashqai {
                     dns = newDns; server = newServer;
                     string pc = Network.PrimaryIPv4();
                     return mode == Mode.Hotspot ? "Магазин работает. На магнитоле перезапустите Wi-Fi и откройте магазин." :
-                        "Магазин работает. Укажите магнитоле DNS = " + pc + " и перезапустите на ней Wi-Fi.";
+                        "Магазин работает. Магнитола с ADB получит DNS сама. Без ADB — DNS 1 = " + pc + " на роутере.";
                 } catch (Exception) {
                     if (newServer != null) newServer.Dispose();
                     if (newDns != null) newDns.Dispose();
@@ -844,6 +904,7 @@ namespace Qashqai {
             var oldServer = server; var oldDns = dns;
             server = null; dns = null;
             Mode mode = Settings.Mode;
+            await Task.Run(() => ClearUnitDns());
             await RunOp("Останавливаю магазин", say => {
                 if (oldServer != null) oldServer.Dispose();
                 if (oldDns != null) oldDns.Dispose();
@@ -1000,6 +1061,7 @@ namespace Qashqai {
             try { if (server != null) server.Dispose(); } catch (Exception) { }
             try { if (dns != null) dns.Dispose(); } catch (Exception) { }
             server = null; dns = null;
+            ClearUnitDns();
             Hotspot.RestoreIfChanged();
             Journal.Write("Мастер закрыт.");
         }

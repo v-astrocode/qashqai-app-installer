@@ -32,9 +32,8 @@ namespace Qashqai {
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Android", "android-sdk") })
                 if (!String.IsNullOrWhiteSpace(sdk)) dirs.Add(Path.Combine(sdk, "platform-tools"));
-            foreach (string kit in new[] { "04_ADB_и_установка_любых_APK", "07_В_машине_без_роутера" }) {
-                try { dirs.Add(Path.GetFullPath(Path.Combine(root, "..", kit, "platform-tools"))); } catch (Exception) { }
-            }
+            string inside = Embedded.Path0("platform-tools");
+            if (inside != null) dirs.Insert(1, inside);
             dirs.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
                 .Select(p => p.Trim().Trim('"')).Where(p => Path.IsPathRooted(p) && p.EndsWith("platform-tools", StringComparison.OrdinalIgnoreCase)));
             foreach (string dir in dirs) {

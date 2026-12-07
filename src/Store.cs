@@ -21,26 +21,11 @@ namespace Qashqai {
             string root = AppDomain.CurrentDomain.BaseDirectory;
             foreach (string near in new[] { Path.Combine(root, "server"), Path.Combine(root, "store") })
                 if (Valid(near)) return near;
-            string dir = root;
-            for (int i = 0; i < 4 && dir != null; i++) {
-                string server = Path.Combine(dir, "01_Сервер_на_компьютере", "server");
-                if (Valid(server)) return server;
-                var parent = Directory.GetParent(dir);
-                dir = parent == null ? null : parent.FullName;
-            }
             string inside = Embedded.Path0("store");
             return Valid(inside) ? inside : null;
         }
         public static string UsbFolder() {
-            string root = AppDomain.CurrentDomain.BaseDirectory;
-            var dirs = new List<string> { Path.Combine(root, "usb-certificates") };
-            string dir = root;
-            for (int i = 0; i < 4 && dir != null; i++) {
-                dirs.Add(Path.Combine(dir, "usb-certificates"));
-                dirs.Add(Path.Combine(dir, "02_Флешка_с_сертификатами"));
-                var parent = Directory.GetParent(dir);
-                dir = parent == null ? null : parent.FullName;
-            }
+            var dirs = new List<string>();
             string inside = Embedded.Path0("usb");
             if (inside != null) dirs.Add(inside);
             return dirs.FirstOrDefault(d => File.Exists(Path.Combine(d, "Autoboot_VerityCert")) && Directory.Exists(Path.Combine(d, "cert")));

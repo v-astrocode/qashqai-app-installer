@@ -20,6 +20,7 @@ set "res=%res% /resource:usb-certificates/Autoboot_VerityCert,files/usb/Autoboot
 set "res=%res% /resource:usb-certificates/cert/com.szlanyou.usercenter/stair.cer,files/usb/cert/com.szlanyou.usercenter/stair.cer"
 set "res=%res% /resource:usb-certificates/cert/com.szlanyou.usercenter/second.cer,files/usb/cert/com.szlanyou.usercenter/second.cer"
 set "res=%res% /resource:NaviBridge.apk,files/NaviBridge.apk"
+for %%f in (adb.exe AdbWinApi.dll AdbWinUsbApi.dll libwinpthread-1.dll NOTICE.txt source.properties) do call set "res=%%res%% /resource:embedded/platform-tools/%%f,files/platform-tools/%%f"
 set "target=/target:winexe /out:QashqaiAppInstaller.exe /win32icon:assets\app.ico /win32manifest:assets\app.manifest"
 set "tests="
 if /i "%~1"=="test" (

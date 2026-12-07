@@ -135,7 +135,7 @@ namespace Qashqai {
             say("Порт 53 занят: " + String.Join("; ", owners.ToArray()));
             var python = PythonOn53();
             if (python.Count > 0) {
-                say("Это старая DNS-подмена Python из комплекта — закрываю её.");
+                say("Это старая DNS-подмена на Python — закрываю её.");
                 foreach (int pid in python) { try { using (var p = Process.GetProcessById(pid)) p.Kill(); } catch (Exception) { } }
                 if (WaitPortFree(6, out owner)) { say("Порт 53 свободен."); return; }
             }
