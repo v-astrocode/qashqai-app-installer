@@ -210,6 +210,7 @@ namespace Qashqai {
             if (Sh(adb, serial, 10, "pm path com.autonavi.amapauto").Contains("/data/")) {
                 if (log != null) log("Amap обновлён поверх прошивки — удаляю обновление…");
                 Sh(adb, serial, 60, "pm uninstall com.autonavi.amapauto 2>&1; cmd package install-existing com.autonavi.amapauto 2>&1");
+                version = Version(adb, serial, "com.autonavi.amapauto");
             }
             string vendorApk = AmapApk(adb, serial);
             if (vendorApk == null) {
@@ -263,93 +264,22 @@ namespace Qashqai {
             }
             return null;
         }
-        static string Resumed(string adb, string serial) {
+        internal static string Resumed(string adb, string serial) {
             string act = Sh(adb, serial, 15, "dumpsys activity activities | grep -m1 ResumedActivity");
             var m = Regex.Match(act, @"u0 ([\w\.]+/[\w\.\$]+)");
             return m.Success ? m.Groups[1].Value : "";
         }
-        public static string LastNavProbe = "";
-        static readonly string[] BridgeActivities = { "com.dfl.navi.hmi.view.StartupActivity", "com.dfl.navi.hmi.view.MainActivity", "com.autonavi.amap.AutoMapActivity" };
-        public static string ProbeNav(string adb, string serial, Action<string> log) {
-            Sh(adb, serial, 10, "logcat -c");
-            if (log != null) log("Нажмите кнопку NAV на магнитоле 2–3 раза. Жду 20 секунд…");
-            for (int left = 15; left >= 0; left -= 5) {
-                Thread.Sleep(5000);
-                if (left > 0 && log != null) log("Осталось " + left + " с…");
+        internal static string WaitYandex(string adb, string serial, int seconds) {
+            var until = DateTime.Now.AddSeconds(seconds);
+            string top;
+            while (true) {
+                top = Resumed(adb, serial);
+                if (top.StartsWith("ru.yandex.yandexnavi/") || DateTime.Now >= until) return top;
+                Thread.Sleep(1000);
             }
-            string raw = Sh(adb, serial, 40, "logcat -d -v time");
-            string pkg = Sh(adb, serial, 15, "dumpsys package com.autonavi.amapauto");
-            bool yandex = Sh(adb, serial, 10, "pm list packages ru.yandex.yandexnavi").Contains("package:");
-            bool enabled = Sh(adb, serial, 10, "pm list packages com.autonavi.amapauto").Contains("package:com.autonavi.amapauto");
-            if (log != null) log("Запускаю мост напрямую…");
-            Sh(adb, serial, 10, "input keyevent 3");
-            Thread.Sleep(2000);
-            string direct = Sh(adb, serial, 15, "am start -W -n com.autonavi.amapauto/com.dfl.navi.hmi.view.StartupActivity");
-            Thread.Sleep(4000);
-            string top = Resumed(adb, serial);
-            bool directOk = top.StartsWith("ru.yandex.yandexnavi/");
-            string file = null;
-            try {
-                Directory.CreateDirectory(Journal.Folder);
-                file = Path.Combine(Journal.Folder, "nav-" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".txt");
-                File.WriteAllText(file, raw + "\r\n\r\n==== am start StartupActivity ====\r\n" + direct + "\r\nНа экране: " + top +
-                    "\r\n\r\n==== dumpsys package com.autonavi.amapauto ====\r\n" + pkg, new UTF8Encoding(false));
-            } catch (Exception) { file = null; }
-
-            string version = Regex.Match(pkg, @"versionName=(\S+)").Groups[1].Value;
-            string codePath = Regex.Match(pkg, @"codePath=(\S+)").Groups[1].Value;
-            var starts = Regex.Matches(raw, @"START u0 \{[^}]*?cmp=([\w\.]+)/([\w\.\$]+)").Cast<Match>()
-                .Select(m => m.Groups[1].Value + "/" + (m.Groups[2].Value.StartsWith(".") ? m.Groups[1].Value + m.Groups[2].Value : m.Groups[2].Value))
-                .Distinct().ToList();
-            var key = new Regex(@"START u0|ActivityNotFound|Unable to find explicit activity|FATAL EXCEPTION|Process: |Background activity start|Abort background activity|Unable to start service|Unable to bind|Not allowed to start|amapauto|autonavi|yandexnavi|dfl\.navi|dfl\.launcher", RegexOptions.IgnoreCase);
-            var lines = raw.Split(new[] { "\n" }, StringSplitOptions.None).Select(l => l.TrimEnd((char)13)).Where(l => key.IsMatch(l)).Take(150).ToList();
-
-            bool bridge = version.Contains("yandex-bridge");
-            var amapStarts = starts.Where(s => s.StartsWith("com.autonavi.amapauto/")).ToList();
-            var unknown = amapStarts.Where(s => !BridgeActivities.Contains(s.Substring(s.IndexOf((char)47) + 1))).ToList();
-            bool missing = Regex.IsMatch(raw, @"Unable to find explicit activity|ActivityNotFoundException");
-            bool crash = Regex.IsMatch(raw, @"FATAL EXCEPTION[\s\S]{0,300}?Process: ru\.yandex\.yandexnavi");
-            bool blocked = Regex.IsMatch(raw, @"Background activity start|Abort background activity", RegexOptions.IgnoreCase);
-            bool navStarted = starts.Any(s => s.StartsWith("ru.yandex.yandexnavi/"));
-            bool bridgeCrash = Regex.IsMatch(raw, @"FATAL EXCEPTION[\s\S]{0,300}?Process: com\.autonavi\.amapauto");
-            var services = Regex.Matches(raw, @"(?:Unable to start service|Unable to bind|Not allowed to start service) Intent \{[^}]*?(?:act=(\S+))?[^}]*?(?:pkg|cmp)=com\.autonavi\.amapauto(?:/(\S+))?[^}]*\}").Cast<Match>()
-                .Select(m => m.Groups[2].Success && m.Groups[2].Value != "" ? m.Groups[2].Value : m.Groups[1].Value).Where(s => s != "").Distinct().ToList();
-
-            string verdict;
-            if (!bridge) verdict = "Мост не установлен: Amap " + (version == "" ? "отключён" : "версии " + version) + ". Нажмите «Переназначить».";
-            else if (!enabled) verdict = "Мост отключён (так бывает после «Удалить карты»). Нажмите «Переназначить»: он включится без перезагрузки.";
-            else if (unknown.Count > 0) verdict = "NAV вызывает экран, которого нет в мосте: " + String.Join(", ", unknown.ToArray()) + ".";
-            else if (services.Count > 0) verdict = "NAV обращается к службе Amap, которой нет в мосте: " + String.Join(", ", services.ToArray()) + ".";
-            else if (missing) verdict = "Android не нашёл экран, который вызывает NAV. Нужен файл журнала.";
-            else if (bridgeCrash) verdict = "Мост падает при запуске. Нужен файл журнала.";
-            else if (crash) verdict = "Яндекс.Навигатор падает при запуске. Переустановите его.";
-            else if (!yandex) verdict = "Яндекс.Навигатор не установлен.";
-            else if (!directOk) verdict = "Мост не открывает Яндекс.Навигатор даже при прямом запуске (на экране " + (top == "" ? "не определено" : top) + ").";
-            else if (starts.Count == 0) verdict = "Мост работает, но нажатие NAV не запускает ни одного экрана. Лаунчер вызывает Amap другим способом — нужен файл журнала.";
-            else if (blocked) verdict = "Android 10 заблокировал запуск Навигатора из фона.";
-            else if (navStarted) verdict = "NAV сработал: Яндекс.Навигатор запускался.";
-            else if (amapStarts.Count > 0) verdict = "Мост запускается, но Навигатор не открылся.";
-            else verdict = "NAV запускает не Amap: " + String.Join(", ", starts.ToArray()) + ".";
-
-            var b = new StringBuilder();
-            b.AppendLine("Проверка NAV · " + DateTime.Now);
-            b.AppendLine("Итог: " + verdict);
-            b.AppendLine("Amap: " + (version == "" ? "нет" : version) + (codePath == "" ? "" : " · " + codePath));
-            b.AppendLine("Яндекс.Навигатор: " + (yandex ? "установлен" : "нет"));
-            b.AppendLine("Прямой запуск моста: " + (directOk ? "открыл Навигатор" : "не открыл, на экране " + (top == "" ? "не определено" : top)));
-            b.AppendLine("Запуски экранов: " + (starts.Count == 0 ? "нет" : String.Join(", ", starts.ToArray())));
-            if (file != null) b.AppendLine("Полный журнал: " + file);
-            b.AppendLine("Строки logcat:");
-            foreach (var l in lines) b.AppendLine("  " + l);
-            LastNavProbe = b.ToString();
-            if (log != null) {
-                log("Amap: " + (version == "" ? "нет" : version) + (codePath == "" ? "" : " · " + codePath));
-                log("Запуски экранов: " + (starts.Count == 0 ? "нет" : String.Join(", ", starts.ToArray())));
-                log("Прямой запуск моста: " + (directOk ? "открыл Навигатор" : "не открыл"));
-                if (file != null) log("Полный журнал: " + file);
-            }
-            return verdict;
         }
+        public static string LastNavProbe = "";
+        internal static readonly string[] BridgeActivities = { "com.dfl.navi.hmi.view.StartupActivity", "com.dfl.navi.hmi.view.MainActivity", "com.autonavi.amap.AutoMapActivity" };
         static string Push(string adb, string serial, string local, string remote) {
             try { return Adb.Run(adb, 180, null, "-s", serial, "push", local, remote); }
             catch (IOException e) { throw new IOException("Не удалось передать " + Path.GetFileName(local) + ": " + e.Message); }
@@ -382,8 +312,7 @@ namespace Qashqai {
             if (!yandex) return "NaviBridge установлен (" + version + "). Яндекс.Навигатор не установлен: кнопка NAV откроет RuStore. Установите Навигатор через «Выбрать APK…».";
             string start = Sh(adb, serial, 12, "am start -W -n com.autonavi.amapauto/com.dfl.navi.hmi.view.StartupActivity");
             if (log != null) log(start.Trim());
-            Thread.Sleep(4000);
-            string top = Resumed(adb, serial);
+            string top = WaitYandex(adb, serial, 10);
             if (log != null) log("На экране: " + (top == "" ? "не определено" : top));
             if (top.StartsWith("ru.yandex.yandexnavi/"))
                 return "NaviBridge установлен (" + version + "), запуск моста открыл Яндекс.Навигатор. Если кнопка NAV не срабатывает, нажмите «Проверить».";

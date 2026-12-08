@@ -102,6 +102,27 @@ namespace Qashqai {
             }
         }
 
+        public static Process Stream(string exe, Action<string> line, params string[] args) {
+            var info = new ProcessStartInfo(exe, String.Join(" ", args.Select(Quote))) {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+                RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe),
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+            };
+            var p = new Process { StartInfo = info };
+            p.OutputDataReceived += (s, e) => { if (e.Data != null) line(e.Data); };
+            p.ErrorDataReceived += (s, e) => { };
+            p.Start();
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            return p;
+        }
+        public static void Stop(Process p) {
+            if (p == null) return;
+            try { if (!p.HasExited) p.Kill(); } catch (Exception) { }
+            try { p.WaitForExit(2000); } catch (Exception) { }
+            p.Dispose();
+        }
+
         public static List<Target> ParseDevices(string output) {
             var list = new List<Target>();
             foreach (string line in output.Split('\n')) {

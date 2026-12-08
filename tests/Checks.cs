@@ -104,6 +104,33 @@ namespace Qashqai {
                 } else Console.WriteLine("SKIP HTTPS: kit certificate not found");
             } finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
         }
+        static string Nav(string[] lines, string top, bool seen, bool skipped, string key, bool touch, out State state) {
+            return NavProbe.Classify(lines, top, seen, skipped, key, touch, out state);
+        }
+        static void TestNavProbe() {
+            State st;
+            const string bridge = "12-08 22:01:02.100 I/ActivityTaskManager( 912): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.autonavi.amapauto/com.dfl.navi.hmi.view.StartupActivity} from uid 1000";
+            const string yandex = "12-08 22:01:02.300 I/ActivityTaskManager( 912): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 pkg=ru.yandex.yandexnavi cmp=ru.yandex.yandexnavi/ru.yandex.yandexnavi.core.NavigatorActivity} from uid 10087";
+            Check(Nav(new[] { bridge, yandex }, "ru.yandex.yandexnavi/ru.yandex.yandexnavi.core.NavigatorActivity", true, false, "", false, out st) == "Открылся Яндекс.Навигатор." && st == State.Ok, "NAV probe: Yandex on screen");
+            string text = Nav(new[] { "12-08 22:01:02.100 I/ActivityTaskManager( 912): START u0 {flg=0x10000000 cmp=com.autonavi.amapauto/.hmi.NaviHomeActivity (has extras)} from uid 1000" }, "com.dfl.launcher/.MainActivity", true, false, "", false, out st);
+            Check(text.Contains("com.autonavi.amapauto.hmi.NaviHomeActivity") && st == State.Bad, "NAV probe: unknown Amap screen");
+            text = Nav(new[] { "12-08 22:01:02.100 W/ActivityManager( 912): Unable to start service Intent { act=com.autonavi.amapauto.ACTION_SHOW pkg=com.autonavi.amapauto } U=0: not found" }, "", true, false, "", true, out st);
+            Check(text.Contains("com.autonavi.amapauto.ACTION_SHOW") && st == State.Bad, "NAV probe: service action without component");
+            text = Nav(new[] { "12-08 22:01:02.100 W/ActivityManager( 912): Unable to start service Intent { cmp=com.autonavi.amapauto/.service.AutoService } U=0: not found" }, "", true, false, "", true, out st);
+            Check(text.Contains("com.autonavi.amapauto.service.AutoService"), "NAV probe: service component");
+            Check(NavProbe.Services("Unable to start service Intent { act=a.b pkg=com.other } U=0: not found").Count == 0, "NAV probe: foreign services ignored");
+            text = Nav(new[] { bridge, "12-08 22:01:02.200 E/AndroidRuntime( 3001): FATAL EXCEPTION: main", "12-08 22:01:02.200 E/AndroidRuntime( 3001): Process: ru.yandex.yandexnavi, PID: 3001" }, "", true, false, "", false, out st);
+            Check(text == "Яндекс.Навигатор падает при запуске.", "NAV probe: Yandex crash");
+            text = Nav(new[] { bridge, "12-08 22:01:02.200 E/AndroidRuntime( 3001): FATAL EXCEPTION: main", "12-08 22:01:02.200 E/AndroidRuntime( 3001): Process: com.autonavi.amapauto, PID: 3001" }, "", true, false, "", false, out st);
+            Check(text == "Мост падает при запуске.", "NAV probe: bridge crash");
+            text = Nav(new[] { bridge, "12-08 22:01:02.200 W/ActivityTaskManager( 912): Background activity start [callingPackage: com.autonavi.amapauto; callingUid: 1000]" }, "", true, false, "", false, out st);
+            Check(text.StartsWith("Android заблокировал"), "NAV probe: background start block");
+            Check(Nav(new[] { bridge }, "com.dfl.launcher/.MainActivity", true, false, "", false, out st) == "Мост запустился, Навигатор не открылся.", "NAV probe: bridge started, no Yandex");
+            Check(Nav(new[] { "KEY /dev/input/event2: EV_KEY       KEY_NAVIGATION       DOWN" }, "", true, false, "KEY_NAVIGATION", false, out st).Contains("KEY_NAVIGATION нажата"), "NAV probe: key without launch");
+            Check(Nav(new string[0], "", false, false, "", false, out st).StartsWith("Нажатие не замечено") && st == State.Warn, "NAV probe: nothing seen");
+            Check(Nav(new string[0], "", false, true, "", true, out st) == "Пропущено." && st == State.Warn, "NAV probe: skipped");
+            Check("Android не нашёл".ToLowerFirst() == "Android не нашёл" && "Мост падает".ToLowerFirst() == "мост падает" && "Яндекс падает".ToLowerFirst() == "Яндекс падает", "NAV probe: verdict casing");
+        }
         [STAThread] static int Main(string[] args) {
             if (args.Length != 0) {
                 if (args[0] == "echo") { Console.OutputEncoding = System.Text.Encoding.UTF8; Console.Write(args[1]); return 0; }
@@ -123,6 +150,12 @@ namespace Qashqai {
             string exe = Assembly.GetExecutingAssembly().Location;
             string value = "Тест пробелов (x) \"quoted\" x\\";
             Check(Adb.Run(exe, 5, null, "echo", value) == value, "Unicode and escaped arguments");
+            var streamed = new System.Collections.Generic.List<string>();
+            var echoStream = Adb.Stream(exe, l => { lock (streamed) streamed.Add(l); }, "echo", "поток");
+            echoStream.WaitForExit(5000);
+            System.Threading.Thread.Sleep(300);
+            Adb.Stop(echoStream);
+            lock (streamed) Check(streamed.Contains("поток"), "streamed ADB output");
             string temp = Path.Combine(Path.GetTempPath(), "Qashqai-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temp);
             try {
@@ -209,9 +242,14 @@ namespace Qashqai {
                 .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address)
                 .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a) && !a.ToString().StartsWith("169.254."));
             if (localIp != null) Check(Network.RouteTo(localIp).Contains(localIp + " → " + localIp), "Windows route and selected source address");
+            TestNavProbe();
             using (var wizard = new Wizard()) {
                 wizard.CreateControl();
                 Check(wizard.Controls.Count > 0, "WinForms wizard initializes");
+            }
+            using (var dialog = new NavProbeDialog("adb.exe", "x", s => { })) {
+                dialog.CreateControl();
+                Check(dialog.Controls.Count > 0, "NAV probe dialog initializes");
             }
             Console.WriteLine("Passed: " + passed); return 0;
         }

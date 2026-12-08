@@ -535,8 +535,7 @@ namespace Qashqai {
             xmlBtn = Btn("Отключить", Ui.IcShield, Look.Primary, () => DeviceOp("Отключаю xml_check", (exe, serial, say) => HeadUnit.FixXmlCheck(exe, serial, say), null));
             naviBtn = Btn("Переназначить", Ui.IcMap, Look.Primary, () => DeviceOp("Ставлю NaviBridge", (exe, serial, say) => HeadUnit.InstallNavi(exe, serial, say),
                 "Кнопка NAV будет открывать Яндекс.Навигатор. Карты Amap отключатся, магнитола перезагрузится (1–3 минуты). Продолжить?"));
-            navCheck = Btn("Проверить", Ui.IcSearch, Look.Ghost, () => DeviceOp("Проверяю кнопку NAV", (exe, serial, say) => HeadUnit.ProbeNav(exe, serial, say),
-                "После «Да» нажмите кнопку NAV на магнитоле 2–3 раза в течение 20 секунд."));
+            navCheck = Btn("Проверить", Ui.IcSearch, Look.Ghost, () => CheckNav());
             amapBtn = Btn("Удалить карты", Ui.IcDelete, Look.Secondary, () => DeviceOp("Удаляю карты Amap", (exe, serial, say) => HeadUnit.DeleteAmapMaps(exe, serial, say),
                 "Очистить данные и карты Amap (~11 ГБ)? Штатное приложение отключится для пользователя."));
             amapBack = Btn("Вернуть", Ui.IcRefresh, Look.Ghost, () => DeviceOp("Возвращаю Amap", (exe, serial, say) => HeadUnit.RestoreAmap(exe, serial, say), null));
@@ -1031,6 +1030,25 @@ namespace Qashqai {
                 if (!closed) { spinner.Active = false; LayoutBar(); UpdateAll(); }
             }
             if (!closed) { await RefreshAsync(); RequestUnitInfo(); if (step == 6) ScanUnit(true); }
+        }
+        async Task CheckNav() {
+            var t = Selected;
+            if (t == null || !t.Ready || snap.Adb == null) { Say(State.Bad, "Сначала подключите магнитолу (шаг 6)."); return; }
+            if (busy || closed) return;
+            logPanel.Visible = true;
+            AppendLog("== Проверка кнопки NAV");
+            busy = true; UpdateAll();
+            try {
+                using (var d = new NavProbeDialog(snap.Adb, t.Serial, AppendLog)) {
+                    d.ShowDialog(this);
+                    if (d.Verdict != null) { if (d.AllOk) AppendLog(d.Verdict); Say(d.AllOk ? State.Ok : State.Warn, d.Verdict); }
+                    else AppendLog("Проверка отменена.");
+                }
+            } finally {
+                busy = false;
+                if (!closed) UpdateAll();
+            }
+            if (!closed) { await RefreshAsync(); RequestUnitInfo(); }
         }
         async Task DeviceOp(string what, Func<string, string, Action<string>, string> work, string confirm) {
             var t = Selected;
