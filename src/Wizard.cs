@@ -847,8 +847,10 @@ namespace Qashqai {
             bool info = ready && unit != null && unitSerial == sel.Serial;
             deviceLine.Set(ready ? State.Ok : State.Warn, ready ? "Магнитола: " + (sel.Model ?? "Android") + " · " + sel.Serial : "Магнитола не подключена", ready ? null : "Подключитесь на шаге «Подключение ADB».");
             xmlRow.Set(!info ? State.Wait : unit.XmlFixed ? State.Ok : State.Warn, !info ? "Нет данных" : unit.XmlFixed ? "Отключён" : "Не отключён", info && !unit.XmlFixed ? "Сделайте это до установки RuStore." : null);
-            naviRow.Set(!info ? State.Wait : unit.Bridge ? State.Ok : State.Wait, !info ? "Нет данных" : unit.Bridge ? "NAV открывает Яндекс.Навигатор" : "Штатные карты Amap",
-                info ? (unit.Bridge ? "NaviBridge " + unit.NaviVersion + ". " : "") + (unit.Yandex ? "Яндекс.Навигатор установлен." : "Яндекс.Навигатор не установлен. Установите его через «Выбрать APK…».") : null);
+            bool bridgeOff = info && unit.Bridge && !unit.NaviEnabled;
+            naviRow.Set(!info ? State.Wait : bridgeOff ? State.Warn : unit.Bridge ? State.Ok : State.Wait,
+                !info ? "Нет данных" : bridgeOff ? "NaviBridge отключён" : unit.Bridge ? "NAV открывает Яндекс.Навигатор" : "Штатные карты Amap",
+                info ? (bridgeOff ? "Кнопка NAV не работает. Нажмите «Переназначить»: мост включится без перезагрузки. " : unit.Bridge ? "NaviBridge " + unit.NaviVersion + ". " : "") + (unit.Yandex ? "Яндекс.Навигатор установлен." : "Яндекс.Навигатор не установлен. Установите его через «Выбрать APK…».") : null);
             amapRow.Set(!info ? State.Wait : unit.AmapPresent ? State.Info : State.Ok, !info ? "Нет данных" : "Свободно: " + unit.Free, info ? (unit.AmapPresent ? "Карты Amap на месте." : "Amap отключён или заменён.") : null);
             if (apkRow.Current == State.Wait || !ready) apkRow.Set(ready ? State.Info : State.Wait, ready ? "Готово к установке" : "Нет подключения", ready ? "Выберите файлы или перетащите их в окно." : null);
             xmlBtn.Visible = !(info && unit.XmlFixed);
