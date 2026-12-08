@@ -122,7 +122,7 @@ namespace Qashqai {
         Field pcIp, ssid, pass, dnsIp;
         Txt feedText, unitText;
         ComboBox drives, devices;
-        UiButton hotOn, writeUsb, certDone, startStore, stopStore, findUnit, byIp, pairBtn, xmlBtn, naviBtn, amapBtn, amapBack, apkBtn, restoreProxy,
+        UiButton hotOn, writeUsb, certDone, startStore, stopStore, findUnit, byIp, pairBtn, xmlBtn, naviBtn, navCheck, amapBtn, amapBack, apkBtn, restoreProxy,
             appsOff, appsBack, appsScan, ruBtn, timeBtn;
         Card toolsCard, proxyCard, deviceCard;
         StatusRow[] summary;
@@ -535,6 +535,8 @@ namespace Qashqai {
             xmlBtn = Btn("Отключить", Ui.IcShield, Look.Primary, () => DeviceOp("Отключаю xml_check", (exe, serial, say) => HeadUnit.FixXmlCheck(exe, serial, say), null));
             naviBtn = Btn("Переназначить", Ui.IcMap, Look.Primary, () => DeviceOp("Ставлю NaviBridge", (exe, serial, say) => HeadUnit.InstallNavi(exe, serial, say),
                 "Кнопка NAV будет открывать Яндекс.Навигатор. Карты Amap отключатся, магнитола один раз перезагрузится (1–3 минуты). Продолжить?"));
+            navCheck = Btn("Проверить", Ui.IcSearch, Look.Ghost, () => DeviceOp("Проверяю кнопку NAV", (exe, serial, say) => HeadUnit.ProbeNav(exe, serial, say),
+                "После «Да» нажмите кнопку NAV на магнитоле 2–3 раза в течение 20 секунд."));
             amapBtn = Btn("Удалить карты", Ui.IcDelete, Look.Secondary, () => DeviceOp("Удаляю карты Amap", (exe, serial, say) => HeadUnit.DeleteAmapMaps(exe, serial, say),
                 "Очистить данные и карты Amap (~11 ГБ)? Штатное приложение отключится для пользователя."));
             amapBack = Btn("Вернуть", Ui.IcRefresh, Look.Ghost, () => DeviceOp("Возвращаю Amap", (exe, serial, say) => HeadUnit.RestoreAmap(exe, serial, say), null));
@@ -547,7 +549,7 @@ namespace Qashqai {
             timeBtn = Btn("Время", Ui.IcSync, Look.Secondary, () => DeviceOp("Ставлю время", (exe, serial, say) => Cleanup.SetTime(exe, serial, say), null));
 
             tXml = new Tile(Ui.IcShield, "xml_check", "Без этого после перезагрузки установленные приложения стираются.", "Важно: сделать первым").Add(xmlBtn);
-            tNav = new Tile(Ui.IcMap, "Кнопка NAV", "NAV откроет Яндекс.Навигатор вместо карт Amap. Один раз перезагрузка.", null).Add(naviBtn);
+            tNav = new Tile(Ui.IcMap, "Кнопка NAV", "NAV откроет Яндекс.Навигатор вместо карт Amap. Один раз перезагрузка.", null).Add(naviBtn, navCheck);
             tAmap = new Tile(Ui.IcDelete, "Карты Amap", "Освобождает ~11 ГБ, если NAV не переназначаете.", null).Add(amapBtn, amapBack);
             tApk = new Tile(Ui.IcApp, "Установка APK", "Любые APK, можно несколько. Файлы можно перетащить в окно.", null).Add(apkBtn);
             tApps = new Tile(Ui.IcCancel, "Китайские приложения", "Отключаются, но остаются в прошивке. Вернуть можно в любой момент.", null).Add(appsOff, appsBack);
@@ -852,7 +854,7 @@ namespace Qashqai {
             xmlBtn.Visible = !(info && unit.XmlFixed);
 
             foreach (var c in actions) {
-                bool deviceAction = c == xmlBtn || c == naviBtn || c == amapBtn || c == amapBack || c == apkBtn || c == appsOff || c == appsBack || c == appsScan || c == ruBtn || c == timeBtn;
+                bool deviceAction = c == xmlBtn || c == naviBtn || c == navCheck || c == amapBtn || c == amapBack || c == apkBtn || c == appsOff || c == appsBack || c == appsScan || c == ruBtn || c == timeBtn;
                 c.Enabled = !busy && (!deviceAction || ready);
             }
             foreach (var b in new[] { findUnit, byIp, pairBtn }) b.Enabled = !busy && snap.Adb != null;
@@ -1236,6 +1238,7 @@ namespace Qashqai {
                     foreach (var t in snap.Devices) b.AppendLine("  " + t);
                     if (unit != null) b.AppendLine("Магнитола: " + unitText.Text);
                     b.AppendLine();
+                    if (HeadUnit.LastNavProbe != "") { b.AppendLine(HeadUnit.LastNavProbe); }
                     b.AppendLine("Журнал:");
                     b.AppendLine(log.Text);
                     File.WriteAllText(d.FileName, b.ToString(), new UTF8Encoding(true));
