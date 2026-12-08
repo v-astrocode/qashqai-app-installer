@@ -84,7 +84,7 @@ namespace Qashqai {
         readonly string[] leads = {
             "Выберите, как соединить компьютер и магнитолу.",
             "Подключите компьютер и магнитолу к одной сети.",
-            "Установите сертификаты с флешки. Один раз на магнитолу.",
+            "Установите сертификаты с флешки. Для каждой магнитолы — однократно.",
             "Магазин запускается сам при открытии шага.",
             "Установите «ADB по воздуху» из магазина магнитолы и включите в нём отладку.",
             "Подключите магнитолу по Wi-Fi, порт 5555. В «ADB по воздуху» должна быть включена отладка.",
@@ -534,7 +534,7 @@ namespace Qashqai {
 
             xmlBtn = Btn("Отключить", Ui.IcShield, Look.Primary, () => DeviceOp("Отключаю xml_check", (exe, serial, say) => HeadUnit.FixXmlCheck(exe, serial, say), null));
             naviBtn = Btn("Переназначить", Ui.IcMap, Look.Primary, () => DeviceOp("Ставлю NaviBridge", (exe, serial, say) => HeadUnit.InstallNavi(exe, serial, say),
-                "Кнопка NAV будет открывать Яндекс.Навигатор. Карты Amap отключатся, магнитола один раз перезагрузится (1–3 минуты). Продолжить?"));
+                "Кнопка NAV будет открывать Яндекс.Навигатор. Карты Amap отключатся, магнитола перезагрузится (1–3 минуты). Продолжить?"));
             navCheck = Btn("Проверить", Ui.IcSearch, Look.Ghost, () => DeviceOp("Проверяю кнопку NAV", (exe, serial, say) => HeadUnit.ProbeNav(exe, serial, say),
                 "После «Да» нажмите кнопку NAV на магнитоле 2–3 раза в течение 20 секунд."));
             amapBtn = Btn("Удалить карты", Ui.IcDelete, Look.Secondary, () => DeviceOp("Удаляю карты Amap", (exe, serial, say) => HeadUnit.DeleteAmapMaps(exe, serial, say),
@@ -549,11 +549,11 @@ namespace Qashqai {
             timeBtn = Btn("Время", Ui.IcSync, Look.Secondary, () => DeviceOp("Ставлю время", (exe, serial, say) => Cleanup.SetTime(exe, serial, say), null));
 
             tXml = new Tile(Ui.IcShield, "xml_check", "Без этого после перезагрузки установленные приложения стираются.", "Важно: сделать первым").Add(xmlBtn);
-            tNav = new Tile(Ui.IcMap, "Кнопка NAV", "NAV откроет Яндекс.Навигатор вместо карт Amap. Один раз перезагрузка.", null).Add(naviBtn, navCheck);
-            tAmap = new Tile(Ui.IcDelete, "Карты Amap", "Освобождает ~11 ГБ, если NAV не переназначаете.", null).Add(amapBtn, amapBack);
-            tApk = new Tile(Ui.IcApp, "Установка APK", "Любые APK, можно несколько. Файлы можно перетащить в окно.", null).Add(apkBtn);
-            tApps = new Tile(Ui.IcCancel, "Китайские приложения", "Отключаются, но остаются в прошивке. Вернуть можно в любой момент.", null).Add(appsOff, appsBack);
-            tLang = new Tile(Ui.IcGlobe, "Язык и время", "Русский язык, часовой пояс и время как на компьютере.", null).Add(ruBtn, timeBtn);
+            tNav = new Tile(Ui.IcMap, "Кнопка NAV", "Кнопка NAV будет открывать Яндекс.Навигатор вместо карт Amap. Требуется перезагрузка магнитолы.", null).Add(naviBtn, navCheck);
+            tAmap = new Tile(Ui.IcDelete, "Карты Amap", "Освобождает ~11 ГБ. Нужно, только если кнопку NAV не переназначаете.", null).Add(amapBtn, amapBack);
+            tApk = new Tile(Ui.IcApp, "Установка APK", "Установка любых APK, можно сразу несколько. Файлы можно перетащить в окно.", null).Add(apkBtn);
+            tApps = new Tile(Ui.IcCancel, "Китайские приложения", "Штатные приложения отключаются, но остаются в прошивке. Их можно вернуть.", null).Add(appsOff, appsBack);
+            tLang = new Tile(Ui.IcGlobe, "Язык и время", "Русский язык системы, часовой пояс и время как на компьютере.", null).Add(ruBtn, timeBtn);
             xmlRow = tXml.Status; naviRow = tNav.Status; amapRow = tAmap.Status; apkRow = tApk.Status; appsRow = tApps.Status; localeRow = tLang.Status;
             var grid = new Stack(4);
             grid.Controls.AddRange(new Control[] { tXml, tNav, tAmap, tApk, tApps, tLang });
@@ -848,7 +848,7 @@ namespace Qashqai {
             deviceLine.Set(ready ? State.Ok : State.Warn, ready ? "Магнитола: " + (sel.Model ?? "Android") + " · " + sel.Serial : "Магнитола не подключена", ready ? null : "Подключитесь на шаге «Подключение ADB».");
             xmlRow.Set(!info ? State.Wait : unit.XmlFixed ? State.Ok : State.Warn, !info ? "Нет данных" : unit.XmlFixed ? "Отключён" : "Не отключён", info && !unit.XmlFixed ? "Сделайте это до установки RuStore." : null);
             naviRow.Set(!info ? State.Wait : unit.Bridge ? State.Ok : State.Wait, !info ? "Нет данных" : unit.Bridge ? "NAV открывает Яндекс.Навигатор" : "Штатные карты Amap",
-                info ? (unit.Bridge ? "NaviBridge " + unit.NaviVersion + ". " : "") + (unit.Yandex ? "Яндекс.Навигатор установлен." : "Яндекс.Навигатора нет — поставьте из RuStore.") : null);
+                info ? (unit.Bridge ? "NaviBridge " + unit.NaviVersion + ". " : "") + (unit.Yandex ? "Яндекс.Навигатор установлен." : "Яндекс.Навигатор не установлен. Установите его через «Выбрать APK…».") : null);
             amapRow.Set(!info ? State.Wait : unit.AmapPresent ? State.Info : State.Ok, !info ? "Нет данных" : "Свободно: " + unit.Free, info ? (unit.AmapPresent ? "Карты Amap на месте." : "Amap отключён или заменён.") : null);
             if (apkRow.Current == State.Wait || !ready) apkRow.Set(ready ? State.Info : State.Wait, ready ? "Готово к установке" : "Нет подключения", ready ? "Выберите файлы или перетащите их в окно." : null);
             xmlBtn.Visible = !(info && unit.XmlFixed);

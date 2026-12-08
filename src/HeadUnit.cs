@@ -342,7 +342,7 @@ namespace Qashqai {
             bool ok = version.Contains("yandex-bridge") && start.IndexOf("Error", StringComparison.OrdinalIgnoreCase) < 0;
             string yandex = Sh(adb, serial, 10, "pm list packages ru.yandex.yandexnavi");
             string note = yandex.Contains("package:") ? "Яндекс.Навигатор установлен." :
-                "Яндекс.Навигатора нет: кнопка NAV откроет RuStore. Установите Навигатор оттуда.";
+                "Яндекс.Навигатор не установлен: кнопка NAV откроет RuStore. Установите Навигатор через «Выбрать APK…».";
             if (log != null) log(start.Trim());
             return ok ? "Готово: кнопка NAV открывает Яндекс.Навигатор (NaviBridge " + version + "). " + note :
                 "NaviBridge установлен, но запуск не подтверждён (" + start.Trim() + "). " + note;
@@ -360,7 +360,7 @@ namespace Qashqai {
             if (output.IndexOf("xml_check.orig", StringComparison.Ordinal) < 0)
                 throw new IOException("Фикс не подтверждён: " + output.Trim());
             if (log != null) log(output.Trim());
-            return "Готово. Заводская проверка xml_check отключена, оригинал сохранён. Перезагрузите магнитолу один раз.";
+            return "Готово. Заводская проверка xml_check отключена, оригинал сохранён. Перезагрузите магнитолу.";
         }
     }
 }
