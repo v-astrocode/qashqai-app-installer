@@ -110,9 +110,9 @@ namespace Qashqai {
         Choice chRouter, chHotspot;
         Stack routerBox, hotspotBox, routerDns, hotspotDns;
         StatusRow lanRow, hotRow, hotClientsRow, usbRow, certRow, dnsRow, httpRow, httpsRow, catalogRow, proxyRow, folderRow, vpnRow, unitDnsRow,
-            seenRow, listRow, dlRow, toolsRow, devRow, xmlRow, naviRow, amapRow, apkRow, deviceLine, appsRow, localeRow;
+            seenRow, listRow, dlRow, toolsRow, devRow, xmlRow, naviRow, amapRow, apkRow, deviceLine, appsRow, swcRow, localeRow;
         Hero heroNet, heroCert, heroStore, heroUnit, heroAdb, heroSetup, heroDone;
-        Tile tXml, tNav, tAmap, tApk, tApps, tLang;
+        Tile tXml, tNav, tAmap, tApk, tApps, tSwc, tLang;
         UiButton hotSettings, toStore, stopAll, reportBtn;
         Card feedCard;
         List<StockApp> stock;
@@ -123,7 +123,7 @@ namespace Qashqai {
         Txt feedText, unitText;
         ComboBox drives, devices;
         UiButton hotOn, writeUsb, certDone, startStore, stopStore, findUnit, byIp, pairBtn, xmlBtn, naviBtn, navCheck, amapBtn, amapBack, apkBtn, restoreProxy,
-            appsOff, appsBack, appsScan, ruBtn, timeBtn;
+            appsOff, appsBack, appsScan, ruBtn, timeBtn, swcBtn, swcBack;
         Card toolsCard, proxyCard, deviceCard;
         StatusRow[] summary;
 
@@ -546,16 +546,20 @@ namespace Qashqai {
             ruBtn = Btn("Русский язык", Ui.IcFlag, Look.Primary, () => DeviceOp("Включаю русский язык", (exe, serial, say) => Cleanup.SetRussian(exe, serial, say),
                 "Системный язык станет русским, магнитола перезагрузится (1–3 минуты). Продолжить?"));
             timeBtn = Btn("Время", Ui.IcSync, Look.Secondary, () => DeviceOp("Ставлю время", (exe, serial, say) => Cleanup.SetTime(exe, serial, say), null));
+            swcBtn = Btn("Включить", Ui.IcPlay, Look.Primary, () => DeviceOp("Включаю кнопки рула и MEDIA", (exe, serial, say) => SwcBridge.Install(exe, serial, say),
+                "После этого кнопки руля будут переключать треки в Яндекс Музыке, MEDIA — открывать её, долгое нажатие HOME — закрывать сторонние приложения. Продолжить?"));
+            swcBack = Btn("Вернуть", Ui.IcRefresh, Look.Ghost, () => DeviceOp("Убираю мост кнопок", (exe, serial, say) => SwcBridge.Uninstall(exe, serial, say), null));
 
             tXml = new Tile(Ui.IcShield, "xml_check", "Без этого после перезагрузки установленные приложения стираются.", "Важно: сделать первым").Add(xmlBtn);
             tNav = new Tile(Ui.IcMap, "Кнопка NAV", "Кнопка NAV будет открывать Яндекс.Навигатор вместо карт Amap. Требуется перезагрузка магнитолы.", null).Add(naviBtn, navCheck);
             tAmap = new Tile(Ui.IcDelete, "Карты Amap", "Освобождает ~11 ГБ. Нужно, только если кнопку NAV не переназначаете.", null).Add(amapBtn, amapBack);
             tApk = new Tile(Ui.IcApp, "Установка APK", "Установка любых APK, можно сразу несколько. Файлы можно перетащить в окно.", null).Add(apkBtn);
             tApps = new Tile(Ui.IcCancel, "Китайские приложения", "Штатные приложения отключаются, но остаются в прошивке. Их можно вернуть.", null).Add(appsOff, appsBack);
+            tSwc = new Tile(Ui.IcPlay, "Руль и кнопка MEDIA", "Кнопки руля переключают треки в Яндекс Музыке. MEDIA открывает её. Долгое нажатие HOME закрывает сторонние приложения.", null).Add(swcBtn, swcBack);
             tLang = new Tile(Ui.IcGlobe, "Язык и время", "Русский язык системы, часовой пояс и время как на компьютере.", null).Add(ruBtn, timeBtn);
-            xmlRow = tXml.Status; naviRow = tNav.Status; amapRow = tAmap.Status; apkRow = tApk.Status; appsRow = tApps.Status; localeRow = tLang.Status;
+            xmlRow = tXml.Status; naviRow = tNav.Status; amapRow = tAmap.Status; apkRow = tApk.Status; appsRow = tApps.Status; swcRow = tSwc.Status; localeRow = tLang.Status;
             var grid = new Stack(4);
-            grid.Controls.AddRange(new Control[] { tXml, tNav, tAmap, tApk, tApps, tLang });
+            grid.Controls.AddRange(new Control[] { tXml, tNav, tAmap, tApk, tApps, tSwc, tLang });
             page.Controls.Add(grid);
             return page;
         }
@@ -853,9 +857,15 @@ namespace Qashqai {
             amapRow.Set(!info ? State.Wait : unit.AmapPresent ? State.Info : State.Ok, !info ? "Нет данных" : "Свободно: " + unit.Free, info ? (unit.AmapPresent ? "Карты Amap на месте." : "Amap отключён или заменён.") : null);
             if (apkRow.Current == State.Wait || !ready) apkRow.Set(ready ? State.Info : State.Wait, ready ? "Готово к установке" : "Нет подключения", ready ? "Выберите файлы или перетащите их в окно." : null);
             xmlBtn.Visible = !(info && unit.XmlFixed);
+            bool swcOn = info && unit.SwcBridge && unit.SwcRunning;
+            swcRow.Set(!info ? State.Wait : swcOn ? State.Ok : unit.SwcBridge ? State.Warn : State.Wait,
+                !info ? "Нет данных" : swcOn ? "Включено" : unit.SwcBridge ? "Установлено, но не запущено" : "Кнопки руля не переключают треки",
+                !info ? null : swcOn ? (unit.YandexMusic ? "Проверьте кнопки на руле." : "Яндекс Музыка не установлена — поставьте её через «Выбрать APK…».")
+                : unit.SwcBridge ? "Нажмите «Включить» ещё раз." : "Нажмите «Включить».");
+            swcBtn.Visible = !swcOn;
 
             foreach (var c in actions) {
-                bool deviceAction = c == xmlBtn || c == naviBtn || c == navCheck || c == amapBtn || c == amapBack || c == apkBtn || c == appsOff || c == appsBack || c == appsScan || c == ruBtn || c == timeBtn;
+                bool deviceAction = c == xmlBtn || c == naviBtn || c == navCheck || c == amapBtn || c == amapBack || c == apkBtn || c == appsOff || c == appsBack || c == appsScan || c == ruBtn || c == timeBtn || c == swcBtn || c == swcBack;
                 c.Enabled = !busy && (!deviceAction || ready);
             }
             foreach (var b in new[] { findUnit, byIp, pairBtn }) b.Enabled = !busy && snap.Adb != null;
@@ -890,7 +900,7 @@ namespace Qashqai {
             marks[3] = StoreRunning ? State.Ok : snap.Proxy == 0 && dns == null ? State.Warn : State.None; notes[3] = StoreRunning ? "работает" : "остановлен";
             marks[4] = AdbEnablerDownloaded || ready ? State.Ok : State.None; notes[4] = AdbEnablerDownloaded ? "ADB по воздуху скачан" : listReceived ? "витрина загружена" : UnitSeen ? "магнитола на связи" : "ждём магнитолу";
             marks[5] = ready ? State.Ok : State.None; notes[5] = ready ? (sel.Model ?? "подключено") : "не подключено";
-            marks[6] = info && unit.XmlFixed ? State.Ok : State.None; notes[6] = info ? (unit.XmlFixed ? "защита включена" : "нужен фикс xml_check") : "—";
+            marks[6] = info && unit.XmlFixed ? State.Ok : State.None; notes[6] = info ? (unit.XmlFixed ? "защита включена" : "нужен фикс xml_check") + (swcOn ? ", руль и MEDIA → Яндекс Музыка" : "") : "—";
             marks[7] = State.None; notes[7] = "";
             if (direct) for (int i = 1; i <= 4; i++) { if (marks[i] != State.Ok) { marks[i] = State.None; notes[i] = "не нужно"; } }
             for (int i = 0; i < 8; i++) { nav.Items[i].Mark = marks[i]; nav.Items[i].Note = notes[i]; nav.Items[i].Locked = Blocker(i) != null; }

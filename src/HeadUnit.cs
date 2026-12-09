@@ -9,7 +9,7 @@ using System.Threading;
 namespace Qashqai {
     internal sealed class UnitInfo {
         public string Model = "", Android = "", Ip = "", Free = "", NaviVersion = "";
-        public bool Root, XmlFixed, Bridge, AmapPresent, Yandex, NaviEnabled;
+        public bool Root, XmlFixed, Bridge, AmapPresent, Yandex, NaviEnabled, SwcBridge, SwcRunning, SelinuxEnforcing, YandexMusic;
     }
 
     internal static class HeadUnit {
@@ -111,7 +111,8 @@ namespace Qashqai {
             var info = new UnitInfo();
             string script = "getprop ro.product.model; getprop ro.build.version.release; id; " +
                 "ls /system/bin/xml_check.orig 2>/dev/null; echo @; dumpsys package com.autonavi.amapauto | grep -m1 versionName; echo @; " +
-                "pm list packages ru.yandex.yandexnavi; echo @; df -h /data | tail -1; echo @; ip -o -4 addr show wlan0 2>/dev/null; echo @; pm list packages com.autonavi.amapauto";
+                "pm list packages ru.yandex.yandexnavi; echo @; df -h /data | tail -1; echo @; ip -o -4 addr show wlan0 2>/dev/null; echo @; pm list packages com.autonavi.amapauto; echo @; " +
+                "getprop init.svc.listenshell; getprop persist.demoshell.start; getenforce; grep -c '" + SwcBridge.Marker + "' " + SwcBridge.Remote + " 2>/dev/null; echo @; pm list packages ru.yandex.music";
             string output = Sh(adb, serial, 20, script);
             string[] parts = output.Split('@');
             string[] head = parts[0].Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).ToArray();
@@ -135,6 +136,13 @@ namespace Qashqai {
                 var m = Regex.Match(parts[4], @"inet\s+([0-9.]+)");
                 if (m.Success) info.Ip = m.Groups[1].Value;
             }
+            if (parts.Length > 6) {
+                var lines = parts[6].Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).ToArray();
+                info.SwcRunning = lines.Length > 0 && lines[0] == "running";
+                info.SelinuxEnforcing = lines.Length > 2 && lines[2].StartsWith("Enforcing", StringComparison.OrdinalIgnoreCase);
+                info.SwcBridge = lines.Length > 3 && lines[3] == "1";
+            }
+            info.YandexMusic = parts.Length > 7 && parts[7].Contains("package:");
             return info;
         }
 
@@ -280,7 +288,7 @@ namespace Qashqai {
         }
         public static string LastNavProbe = "";
         internal static readonly string[] BridgeActivities = { "com.dfl.navi.hmi.view.StartupActivity", "com.dfl.navi.hmi.view.MainActivity", "com.autonavi.amap.AutoMapActivity" };
-        static string Push(string adb, string serial, string local, string remote) {
+        internal static string Push(string adb, string serial, string local, string remote) {
             try { return Adb.Run(adb, 180, null, "-s", serial, "push", local, remote); }
             catch (IOException e) { throw new IOException("Не удалось передать " + Path.GetFileName(local) + ": " + e.Message); }
         }

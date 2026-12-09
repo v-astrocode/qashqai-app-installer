@@ -1,0 +1,91 @@
+#!/system/bin/sh 
+
+echo "linsen touch"
+#touch /data/1111.txt
+
+
+#pid=`ps -ef | grep demo.sh | awk '{print $2}'| sed -n '1'p`
+#echo $pid
+#kill $pid
+#file_size_old=0
+#file_size=0
+progress=`ps -ef |grep -w listenshell.sh|grep -v grep|wc -l`
+if [ progress -eq 2 ]
+then
+	exit 0
+fi
+function kill_x9udemo(){
+	progress=`ps -ef |grep -w x9u_demo.sh|grep -v grep|wc -l`
+	while [ progress -ne 0 ]
+	do
+		progress=`ps -ef |grep -w x9u_demo.sh|grep -v grep|wc -l`
+		#echo "00000000000000000000      "$progress
+		if [ progress -eq 0 ]
+		then
+			echo "no x9u_demo.sh"
+			break
+		fi
+		echo "has x9u_demo.sh"
+		pid=`ps -ef | grep x9u_demo.sh | awk '{print $3}'| sed -n '1'p`
+		kill $pid
+		sleep 2
+	done
+}
+kill_x9udemo()
+progress=`ps -ef |grep -w getevent|grep -v grep|wc -l`
+while [ progress -ne 0 ]
+do
+	progress=`ps -ef |grep -w getevent|grep -v grep|wc -l`
+	if [ progress -eq 0 ]
+	then
+		echo "no getevent"
+		break
+	fi
+	echo "has getevent"
+	pid=`ps -ef | grep getevent | awk '{print $2}'| sed -n '1'p`
+	kill $pid
+	sleep 2
+done
+echo "run x9u_demo"
+/vendor/bin/x9u_demo.sh &
+getevent >/data/1.txt 2>&1 &
+file_size_old=`ls /data/ -al |grep 1.txt | awk '{print $5}'`
+file_size=`ls /data/ -al |grep 1.txt | awk '{print $5}'`
+while [ "1" = "1" ]
+do
+	file_size=`ls /data/ -al |grep 1.txt | awk '{print $5}'`
+	echo "start file_size = "$file_size
+	echo "start file_size_old = "$file_size_old
+	sleep 0.1
+	if [ file_size -ne file_size_old ]
+	then
+		conut=10
+		echo "!!!!!"
+		
+		while [ $conut -ne 0 ]
+		do
+			conut=$(($conut-1))
+			file_size_old=`ls /data/ -al |grep 1.txt | awk '{print $5}'`
+			sleep 1
+			file_size=`ls /data/ -al |grep 1.txt | awk '{print $5}'`
+			
+			if [ file_size -ne file_size_old ]
+			then
+				echo "file_size != file_size_old"
+				echo "conut-- file_size = "$file_size
+				echo "conut-- file_size_old = "$file_size_old
+				conut=10
+			fi
+			echo $conut
+		done
+		kill_x9udemo()
+		rm /data/1.txt
+		touch /data/1.txt
+		/vendor/bin/x9u_demo.sh &
+		getevent >/data/1.txt 2>&1 &
+		file_size_old=`ls /data/ -al |grep 1.txt | awk '{print $5}'`
+		file_size=`ls /data/ -al |grep 1.txt | awk '{print $5}'`
+	fi
+done
+echo "x9u sh end"
+

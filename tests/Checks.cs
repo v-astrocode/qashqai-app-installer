@@ -228,6 +228,13 @@ namespace Qashqai {
                 DateTime first = File.GetLastWriteTimeUtc(Path.Combine(unpack, "store", "apks", "AdbEnabler.apk"));
                 Embedded.Extract(unpack);
                 Check(File.GetLastWriteTimeUtc(Path.Combine(unpack, "store", "apks", "AdbEnabler.apk")) == first, "unchanged embedded files are not rewritten");
+                string bridge = File.ReadAllText(Path.Combine(unpack, "swc", "swc_bridge.sh"));
+                Check(bridge.StartsWith("#!/vendor/bin/sh\n") && bridge.IndexOf("\r", StringComparison.Ordinal) < 0 && bridge.Contains("P200 SWC bridge"), "steering wheel bridge script shebang, LF and marker");
+                Check(bridge.Contains("*\"gotSystemKeyValueAndState---[27,1]\"*|*\"gotSystemKeyValueAndState---[27,2]\"*)\n        input keyevent 87") && bridge.Contains("*\"gotSystemKeyValueAndState---[26,1]\"*|*\"gotSystemKeyValueAndState---[26,2]\"*)\n        input keyevent 88"), "steering wheel bridge: next=27->87, prev=26->88");
+                Check(bridge.Contains("onKeyEventChanged:295,isDown:false") && bridge.Contains("onKeyEventChanged:292,isDown:false"), "steering wheel bridge: MEDIA and HOME handling");
+                Check(new FileInfo(Path.Combine(unpack, "swc", "listenshell.sh.orig")).Length == 2120, "stock listenshell.sh backup embedded");
+                string[] keys = System.Text.RegularExpressions.Regex.Matches(bridge, @"---\[(\d+),[12]\]""\*\)\n\s+input keyevent (\d+)").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value + ">" + m.Groups[2].Value).ToArray();
+                Check(keys.Length == 2 && keys[0] == "27>87" && keys[1] == "26>88", "key mapping: next=27->87, prev=26->88");
                 using (var embedded = new StoreServer(Path.Combine(unpack, "store"), 0, FreePort())) {
                     embedded.Start();
                     Check(embedded.Https && embedded.Apps().Count == 1 && embedded.Apps()[0].Present, "embedded store starts with HTTPS and ADB по воздуху");
